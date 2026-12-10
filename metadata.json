@@ -1,0 +1,6 @@
+{
+  "name": "Forja Gym — Gestión Integral",
+  "description": "Sistema de gestión para gimnasios: control de socios, balances de dinero y cuenta corriente, asistencias por día, pagos y caja diaria.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

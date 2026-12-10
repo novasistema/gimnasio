@@ -1,0 +1,599 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidDateKey(val) {
+      return val is string && val.size() == 10 && val.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isValidOptionalDateKey(val) {
+      return val is string && (val == '' || isValidDateKey(val));
+    }
+
+    function isValidTimeStr(val) {
+      return val is string && val.size() == 5 && val.matches('^[0-9]{2}:[0-9]{2}$');
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() &&
+        request.auth.token.email in ['mauri24serassio@gmail.com', 'EMAIL_DEL_DUEÑO_DEL_GIMNASIO'];
+    }
+
+    function isGymOwnerPath(gymId) {
+      return isAdmin() && request.auth.uid == gymId;
+    }
+
+    function ownsGymParent(gymId) {
+      return isGymOwnerPath(gymId) &&
+        exists(/databases/$(database)/documents/gyms/$(gymId)) &&
+        get(/databases/$(database)/documents/gyms/$(gymId)).data.ownerId == request.auth.uid;
+    }
+
+    function ownsPortalParent(dniKey) {
+      return (
+        exists(/databases/$(database)/documents/portalByDni/$(dniKey)) &&
+        get(/databases/$(database)/documents/portalByDni/$(dniKey)).data.ownerId == request.auth.uid
+      ) || (
+        !exists(/databases/$(database)/documents/portalByDni/$(dniKey)) &&
+        existsAfter(/databases/$(database)/documents/portalByDni/$(dniKey)) &&
+        getAfter(/databases/$(database)/documents/portalByDni/$(dniKey)).data.ownerId == request.auth.uid
+      );
+    }
+
+    // --- Validation Blueprints ---
+    function isValidPaymentLink(val) {
+      return val is string && val.size() <= 240 && (val == '' || val.matches('^https://.*'));
+    }
+
+    function isValidLogoUrl(val) {
+      return val is string && val.size() <= 80000 && (
+        val == '' ||
+        (val.size() <= 500 && val.matches('^https://.*')) ||
+        val.matches('^data:image/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$')
+      );
+    }
+
+    function isValidGym(data) {
+      return data.keys().hasAll([
+          'ownerId', 'gymName', 'ownerName', 'ownerEmail', 'currencySymbol',
+          'paymentBank', 'paymentHolder', 'paymentAlias', 'paymentCbu',
+          'paymentLink', 'paymentWhatsapp', 'paymentInstructions',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'gymName', 'ownerName', 'ownerEmail', 'currencySymbol',
+          'paymentBank', 'paymentHolder', 'paymentAlias', 'paymentCbu',
+          'paymentLink', 'paymentWhatsapp', 'paymentInstructions', 'logoUrl',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        data.gymName is string && data.gymName.size() >= 1 && data.gymName.size() <= 100 &&
+        data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 100 &&
+        data.ownerEmail is string && data.ownerEmail.size() >= 3 && data.ownerEmail.size() <= 150 &&
+        data.currencySymbol is string && data.currencySymbol.size() >= 1 && data.currencySymbol.size() <= 5 &&
+        data.paymentBank is string && data.paymentBank.size() <= 80 &&
+        data.paymentHolder is string && data.paymentHolder.size() <= 100 &&
+        data.paymentAlias is string && data.paymentAlias.size() <= 80 &&
+        data.paymentCbu is string && data.paymentCbu.size() <= 40 &&
+        isValidPaymentLink(data.paymentLink) &&
+        data.paymentWhatsapp is string && data.paymentWhatsapp.size() <= 40 &&
+        data.paymentInstructions is string && data.paymentInstructions.size() <= 300 &&
+        (!('logoUrl' in data) || isValidLogoUrl(data.logoUrl)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPlan(data) {
+      return data.keys().hasAll(['ownerId', 'name', 'price', 'durationDays', 'sessionsPerWeek', 'description', 'active', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'name', 'price', 'durationDays', 'sessionsPerWeek', 'description', 'active', 'createdAt', 'updatedAt']) &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+        (data.price is int || data.price is float) && data.price >= 0 && data.price <= 10000000 &&
+        data.durationDays is int && data.durationDays >= 1 && data.durationDays <= 3650 &&
+        data.sessionsPerWeek is int && data.sessionsPerWeek >= 1 && data.sessionsPerWeek <= 7 &&
+        data.description is string && data.description.size() <= 300 &&
+        data.active is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMember(data) {
+      return data.keys().hasAll([
+          'ownerId', 'fullName', 'dni', 'phone', 'email', 'planId', 'planName',
+          'status', 'membershipExpiresAt', 'balance', 'totalCharged', 'totalPaid',
+          'totalVisits', 'lastVisitDate', 'notes', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'fullName', 'dni', 'portalPin', 'phone', 'email', 'planId', 'planName',
+          'status', 'membershipExpiresAt', 'balance', 'totalCharged', 'totalPaid',
+          'totalVisits', 'lastVisitDate', 'notes', 'routineId', 'routineTitle',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120 &&
+        data.dni is string && data.dni.size() <= 30 &&
+        (!('portalPin' in data) || (data.portalPin is string && data.portalPin.size() == 4 && data.portalPin.matches('^[0-9]{4}$'))) &&
+        data.phone is string && data.phone.size() <= 40 &&
+        data.email is string && data.email.size() <= 120 &&
+        data.planId is string && data.planId.size() <= 128 &&
+        (data.planId == '' || isValidId(data.planId)) &&
+        data.planName is string && data.planName.size() <= 80 &&
+        data.status in ['active', 'paused', 'expired'] &&
+        isValidOptionalDateKey(data.membershipExpiresAt) &&
+        (data.balance is int || data.balance is float) && data.balance >= -100000000 && data.balance <= 100000000 &&
+        (data.totalCharged is int || data.totalCharged is float) && data.totalCharged >= 0 && data.totalCharged <= 100000000 &&
+        (data.totalPaid is int || data.totalPaid is float) && data.totalPaid >= 0 && data.totalPaid <= 100000000 &&
+        data.totalVisits is int && data.totalVisits >= 0 && data.totalVisits <= 100000 &&
+        isValidOptionalDateKey(data.lastVisitDate) &&
+        data.notes is string && data.notes.size() <= 500 &&
+        (!('routineId' in data) || (data.routineId is string && data.routineId.size() <= 128 && (data.routineId == '' || isValidId(data.routineId)))) &&
+        (!('routineTitle' in data) || (data.routineTitle is string && data.routineTitle.size() <= 100)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidRoutineExercise(item) {
+      return item is map &&
+        item.keys().hasAll(['id', 'dayLabel', 'name', 'sets', 'reps', 'restSeconds', 'notes']) &&
+        item.keys().hasOnly(['id', 'dayLabel', 'name', 'sets', 'reps', 'restSeconds', 'notes', 'mediaUrl']) &&
+        item.id is string && item.id.size() >= 1 && item.id.size() <= 40 &&
+        item.dayLabel is string && item.dayLabel.size() >= 1 && item.dayLabel.size() <= 40 &&
+        item.name is string && item.name.size() >= 1 && item.name.size() <= 100 &&
+        item.sets is int && item.sets >= 1 && item.sets <= 30 &&
+        item.reps is string && item.reps.size() >= 1 && item.reps.size() <= 30 &&
+        item.restSeconds is int && item.restSeconds >= 0 && item.restSeconds <= 600 &&
+        item.notes is string && item.notes.size() <= 200 &&
+        (!('mediaUrl' in item) || (item.mediaUrl is string && item.mediaUrl.size() <= 300 && (item.mediaUrl == '' || item.mediaUrl.matches('^https://.*'))));
+    }
+
+    function isValidExerciseAt(list, idx) {
+      return list.size() <= idx || isValidRoutineExercise(list[idx]);
+    }
+
+    function isValidRoutineExercises0to4(list) {
+      return isValidExerciseAt(list, 0) &&
+        isValidExerciseAt(list, 1) &&
+        isValidExerciseAt(list, 2) &&
+        isValidExerciseAt(list, 3) &&
+        isValidExerciseAt(list, 4);
+    }
+
+    function isValidRoutineExercises5to9(list) {
+      return isValidExerciseAt(list, 5) &&
+        isValidExerciseAt(list, 6) &&
+        isValidExerciseAt(list, 7) &&
+        isValidExerciseAt(list, 8) &&
+        isValidExerciseAt(list, 9);
+    }
+
+    function isValidRoutineExercises10to14(list) {
+      return isValidExerciseAt(list, 10) &&
+        isValidExerciseAt(list, 11) &&
+        isValidExerciseAt(list, 12) &&
+        isValidExerciseAt(list, 13) &&
+        isValidExerciseAt(list, 14);
+    }
+
+    function isValidRoutineExercises15to19(list) {
+      return isValidExerciseAt(list, 15) &&
+        isValidExerciseAt(list, 16) &&
+        isValidExerciseAt(list, 17) &&
+        isValidExerciseAt(list, 18) &&
+        isValidExerciseAt(list, 19);
+    }
+
+    function isValidRoutineExercises20to24(list) {
+      return isValidExerciseAt(list, 20) &&
+        isValidExerciseAt(list, 21) &&
+        isValidExerciseAt(list, 22) &&
+        isValidExerciseAt(list, 23) &&
+        isValidExerciseAt(list, 24);
+    }
+
+    function isValidRoutineExercises(list) {
+      return isValidRoutineExercises0to4(list) &&
+        isValidRoutineExercises5to9(list) &&
+        isValidRoutineExercises10to14(list) &&
+        isValidRoutineExercises15to19(list) &&
+        isValidRoutineExercises20to24(list);
+    }
+
+    function isValidRoutine(data) {
+      return data.keys().hasAll([
+          'ownerId', 'title', 'goal', 'level', 'daysPerWeek', 'notes', 'exercises', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'title', 'goal', 'level', 'daysPerWeek', 'notes', 'exercises', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
+        data.goal is string && data.goal.size() <= 100 &&
+        data.level in ['beginner', 'intermediate', 'advanced'] &&
+        data.daysPerWeek is int && data.daysPerWeek >= 1 && data.daysPerWeek <= 7 &&
+        data.notes is string && data.notes.size() <= 500 &&
+        data.exercises is list && data.exercises.size() >= 1 && data.exercises.size() <= 25 &&
+        isValidRoutineExercises(data.exercises) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTransaction(data) {
+      return data.keys().hasAll([
+          'ownerId', 'type', 'memberId', 'memberName', 'amount',
+          'paymentMethod', 'category', 'description', 'dateKey', 'timeStr', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'type', 'memberId', 'memberName', 'amount',
+          'paymentMethod', 'category', 'description', 'dateKey', 'timeStr', 'createdAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        data.type in ['payment', 'charge', 'expense'] &&
+        data.memberId is string && data.memberId.size() <= 128 &&
+        (data.memberId == '' || isValidId(data.memberId)) &&
+        data.memberName is string && data.memberName.size() >= 1 && data.memberName.size() <= 120 &&
+        (data.amount is int || data.amount is float) && data.amount > 0 && data.amount <= 100000000 &&
+        data.paymentMethod in ['cash', 'transfer', 'debit', 'credit', 'qr', 'account'] &&
+        data.category is string && data.category.size() >= 1 && data.category.size() <= 60 &&
+        data.description is string && data.description.size() <= 240 &&
+        isValidDateKey(data.dateKey) &&
+        isValidTimeStr(data.timeStr) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidAttendance(data) {
+      return data.keys().hasAll([
+          'ownerId', 'memberId', 'memberName', 'planName', 'entryType',
+          'dateKey', 'timeStr', 'balanceAtCheckIn', 'notes', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'memberId', 'memberName', 'planName', 'entryType',
+          'dateKey', 'timeStr', 'balanceAtCheckIn', 'notes', 'createdAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        data.memberId is string && data.memberId.size() <= 128 &&
+        (data.memberId == '' || isValidId(data.memberId)) &&
+        data.memberName is string && data.memberName.size() >= 1 && data.memberName.size() <= 120 &&
+        data.planName is string && data.planName.size() <= 80 &&
+        data.entryType in ['member', 'day_pass'] &&
+        isValidDateKey(data.dateKey) &&
+        isValidTimeStr(data.timeStr) &&
+        (data.balanceAtCheckIn is int || data.balanceAtCheckIn is float) && data.balanceAtCheckIn >= -100000000 && data.balanceAtCheckIn <= 100000000 &&
+        data.notes is string && data.notes.size() <= 200 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidGymMessage(data) {
+      return data.keys().hasAll([
+          'ownerId', 'targetMode', 'targetMemberId', 'targetLabel',
+          'title', 'body', 'priority', 'recipientCount', 'dateKey', 'timeStr', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'targetMode', 'targetMemberId', 'targetLabel',
+          'title', 'body', 'priority', 'recipientCount', 'dateKey', 'timeStr', 'createdAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        data.targetMode in ['single', 'debtors', 'all'] &&
+        data.targetMemberId is string && data.targetMemberId.size() <= 128 &&
+        (data.targetMemberId == '' || isValidId(data.targetMemberId)) &&
+        data.targetLabel is string && data.targetLabel.size() >= 1 && data.targetLabel.size() <= 120 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
+        data.body is string && data.body.size() >= 1 && data.body.size() <= 600 &&
+        data.priority in ['info', 'payment_reminder', 'urgent'] &&
+        data.recipientCount is int && data.recipientCount >= 0 && data.recipientCount <= 5000 &&
+        isValidDateKey(data.dateKey) &&
+        isValidTimeStr(data.timeStr) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidPortalSummary(data) {
+      return data.keys().hasAll([
+          'ownerId', 'gymName', 'memberName', 'planName', 'planIncludes',
+          'sessionsPerWeek', 'durationDays', 'planPrice', 'status',
+          'membershipExpiresAt', 'balance', 'totalCharged', 'totalPaid',
+          'totalVisits', 'lastVisitDate', 'currencySymbol',
+          'paymentBank', 'paymentHolder', 'paymentAlias', 'paymentCbu',
+          'paymentLink', 'paymentWhatsapp', 'paymentInstructions', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'gymName', 'logoUrl', 'memberName', 'planName', 'planIncludes',
+          'sessionsPerWeek', 'durationDays', 'planPrice', 'status',
+          'membershipExpiresAt', 'balance', 'totalCharged', 'totalPaid',
+          'totalVisits', 'lastVisitDate', 'currencySymbol',
+          'paymentBank', 'paymentHolder', 'paymentAlias', 'paymentCbu',
+          'paymentLink', 'paymentWhatsapp', 'paymentInstructions',
+          'routineTitle', 'routineGoal', 'routineLevel', 'routineDaysPerWeek',
+          'routineNotes', 'routineExercises', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        data.gymName is string && data.gymName.size() >= 1 && data.gymName.size() <= 100 &&
+        (!('logoUrl' in data) || isValidLogoUrl(data.logoUrl)) &&
+        data.memberName is string && data.memberName.size() >= 1 && data.memberName.size() <= 120 &&
+        data.planName is string && data.planName.size() <= 80 &&
+        data.planIncludes is string && data.planIncludes.size() <= 300 &&
+        data.sessionsPerWeek is int && data.sessionsPerWeek >= 0 && data.sessionsPerWeek <= 7 &&
+        data.durationDays is int && data.durationDays >= 0 && data.durationDays <= 3650 &&
+        (data.planPrice is int || data.planPrice is float) && data.planPrice >= 0 && data.planPrice <= 10000000 &&
+        data.status in ['active', 'paused', 'expired'] &&
+        isValidOptionalDateKey(data.membershipExpiresAt) &&
+        (data.balance is int || data.balance is float) && data.balance >= -100000000 && data.balance <= 100000000 &&
+        (data.totalCharged is int || data.totalCharged is float) && data.totalCharged >= 0 && data.totalCharged <= 100000000 &&
+        (data.totalPaid is int || data.totalPaid is float) && data.totalPaid >= 0 && data.totalPaid <= 100000000 &&
+        data.totalVisits is int && data.totalVisits >= 0 && data.totalVisits <= 100000 &&
+        isValidOptionalDateKey(data.lastVisitDate) &&
+        data.currencySymbol is string && data.currencySymbol.size() >= 1 && data.currencySymbol.size() <= 5 &&
+        data.paymentBank is string && data.paymentBank.size() <= 80 &&
+        data.paymentHolder is string && data.paymentHolder.size() <= 100 &&
+        data.paymentAlias is string && data.paymentAlias.size() <= 80 &&
+        data.paymentCbu is string && data.paymentCbu.size() <= 40 &&
+        isValidPaymentLink(data.paymentLink) &&
+        data.paymentWhatsapp is string && data.paymentWhatsapp.size() <= 40 &&
+        data.paymentInstructions is string && data.paymentInstructions.size() <= 300 &&
+        (!('routineTitle' in data) || (data.routineTitle is string && data.routineTitle.size() <= 100)) &&
+        (!('routineGoal' in data) || (data.routineGoal is string && data.routineGoal.size() <= 100)) &&
+        (!('routineLevel' in data) || data.routineLevel in ['', 'beginner', 'intermediate', 'advanced']) &&
+        (!('routineDaysPerWeek' in data) || (data.routineDaysPerWeek is int && data.routineDaysPerWeek >= 0 && data.routineDaysPerWeek <= 7)) &&
+        (!('routineNotes' in data) || (data.routineNotes is string && data.routineNotes.size() <= 500)) &&
+        (!('routineExercises' in data) || (data.routineExercises is list && data.routineExercises.size() <= 25 && isValidRoutineExercises(data.routineExercises))) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPortalMessage(data) {
+      return data.keys().hasAll([
+          'ownerId', 'targetPortalKey', 'senderName', 'title', 'body',
+          'priority', 'read', 'dateKey', 'timeStr', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'targetPortalKey', 'senderName', 'title', 'body',
+          'priority', 'read', 'dateKey', 'timeStr', 'createdAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        isValidId(data.targetPortalKey) && data.targetPortalKey.size() >= 64 && data.targetPortalKey.size() <= 128 &&
+        data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 100 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
+        data.body is string && data.body.size() >= 1 && data.body.size() <= 600 &&
+        data.priority in ['info', 'payment_reminder', 'urgent'] &&
+        data.read is bool &&
+        isValidDateKey(data.dateKey) &&
+        isValidTimeStr(data.timeStr) &&
+        data.createdAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+    match /gyms/{gymId} {
+      allow get: if isValidId(gymId) && isGymOwnerPath(gymId) && (resource == null || existing().ownerId == request.auth.uid);
+      allow list: if isAdmin() && existing().ownerId == request.auth.uid;
+      allow create: if isValidId(gymId) &&
+        isAdmin() &&
+        isGymOwnerPath(gymId) &&
+        isValidGym(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(gymId) &&
+        isGymOwnerPath(gymId) &&
+        existing().ownerId == request.auth.uid &&
+        isValidGym(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'gymName', 'ownerName', 'ownerEmail', 'currencySymbol',
+          'paymentBank', 'paymentHolder', 'paymentAlias', 'paymentCbu',
+          'paymentLink', 'paymentWhatsapp', 'paymentInstructions', 'logoUrl', 'updatedAt'
+        ]);
+      allow delete: if false;
+
+      match /plans/{planId} {
+        allow get: if isValidId(gymId) && isValidId(planId) && ownsGymParent(gymId) && existing().ownerId == request.auth.uid;
+        allow list: if isValidId(gymId) && ownsGymParent(gymId) && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(gymId) &&
+          isValidId(planId) &&
+          isGymOwnerPath(gymId) &&
+          isValidPlan(incoming()) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          ownsGymParent(gymId);
+        allow update: if isValidId(gymId) &&
+          isValidId(planId) &&
+          ownsGymParent(gymId) &&
+          existing().ownerId == request.auth.uid &&
+          isValidPlan(incoming()) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'price', 'durationDays', 'sessionsPerWeek', 'description', 'active', 'updatedAt']);
+        allow delete: if isValidId(gymId) && isValidId(planId) && ownsGymParent(gymId) && existing().ownerId == request.auth.uid;
+      }
+
+      match /members/{memberId} {
+        allow get: if isValidId(gymId) && isValidId(memberId) && ownsGymParent(gymId) && existing().ownerId == request.auth.uid;
+        allow list: if isValidId(gymId) && ownsGymParent(gymId) && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(gymId) &&
+          isValidId(memberId) &&
+          isGymOwnerPath(gymId) &&
+          isValidMember(incoming()) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          ownsGymParent(gymId);
+        allow update: if isValidId(gymId) &&
+          isValidId(memberId) &&
+          ownsGymParent(gymId) &&
+          existing().ownerId == request.auth.uid &&
+          isValidMember(incoming()) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+              'fullName', 'dni', 'portalPin', 'phone', 'email', 'planId', 'planName',
+              'status', 'membershipExpiresAt', 'notes', 'routineId', 'routineTitle', 'updatedAt'
+            ]) ||
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'routineId', 'routineTitle', 'updatedAt'
+            ]) ||
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'balance', 'totalCharged', 'totalPaid', 'status', 'membershipExpiresAt', 'planId', 'planName', 'updatedAt'
+            ]) ||
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'totalVisits', 'lastVisitDate', 'updatedAt'
+            ])
+          );
+        allow delete: if isValidId(gymId) && isValidId(memberId) && ownsGymParent(gymId) && existing().ownerId == request.auth.uid;
+      }
+
+      match /transactions/{transactionId} {
+        allow get: if isValidId(gymId) && isValidId(transactionId) && ownsGymParent(gymId) && existing().ownerId == request.auth.uid;
+        allow list: if isValidId(gymId) && ownsGymParent(gymId) && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(gymId) &&
+          isValidId(transactionId) &&
+          isGymOwnerPath(gymId) &&
+          isValidTransaction(incoming()) &&
+          incoming().createdAt == request.time &&
+          ownsGymParent(gymId) &&
+          (incoming().memberId == '' || existsAfter(/databases/$(database)/documents/gyms/$(gymId)/members/$(incoming().memberId)));
+        allow update: if false;
+        allow delete: if isValidId(gymId) && isValidId(transactionId) && ownsGymParent(gymId) && existing().ownerId == request.auth.uid;
+      }
+
+      match /attendance/{attendanceId} {
+        allow get: if isValidId(gymId) && isValidId(attendanceId) && ownsGymParent(gymId) && existing().ownerId == request.auth.uid;
+        allow list: if isValidId(gymId) && ownsGymParent(gymId) && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(gymId) &&
+          isValidId(attendanceId) &&
+          isGymOwnerPath(gymId) &&
+          isValidAttendance(incoming()) &&
+          incoming().createdAt == request.time &&
+          ownsGymParent(gymId) &&
+          (incoming().memberId == '' || existsAfter(/databases/$(database)/documents/gyms/$(gymId)/members/$(incoming().memberId)));
+        allow update: if false;
+        allow delete: if isValidId(gymId) && isValidId(attendanceId) && ownsGymParent(gymId) && existing().ownerId == request.auth.uid;
+      }
+
+      match /messages/{messageId} {
+        allow get: if isValidId(gymId) && isValidId(messageId) && ownsGymParent(gymId) && existing().ownerId == request.auth.uid;
+        allow list: if isValidId(gymId) && ownsGymParent(gymId) && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(gymId) &&
+          isValidId(messageId) &&
+          isGymOwnerPath(gymId) &&
+          isValidGymMessage(incoming()) &&
+          incoming().createdAt == request.time &&
+          ownsGymParent(gymId);
+        allow update: if false;
+        allow delete: if isValidId(gymId) && isValidId(messageId) && ownsGymParent(gymId) && existing().ownerId == request.auth.uid;
+      }
+
+      match /routines/{routineId} {
+        allow get: if isValidId(gymId) && isValidId(routineId) && ownsGymParent(gymId) && existing().ownerId == request.auth.uid;
+        allow list: if isValidId(gymId) && ownsGymParent(gymId) && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(gymId) &&
+          isValidId(routineId) &&
+          isGymOwnerPath(gymId) &&
+          isValidRoutine(incoming()) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          ownsGymParent(gymId);
+        allow update: if isValidId(gymId) &&
+          isValidId(routineId) &&
+          ownsGymParent(gymId) &&
+          existing().ownerId == request.auth.uid &&
+          isValidRoutine(incoming()) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'goal', 'level', 'daysPerWeek', 'notes', 'exercises', 'updatedAt']);
+        allow delete: if isValidId(gymId) && isValidId(routineId) && ownsGymParent(gymId) && existing().ownerId == request.auth.uid;
+      }
+    }
+
+    // --- Member Self-Service Portal (Non-PII Summary & Inbox keyed by SHA-256(DNI+PIN)) ---
+    match /portalByDni/{dniKey} {
+      allow get: if isValidId(dniKey);
+      allow list: if false;
+      allow create: if isValidId(dniKey) &&
+        isAdmin() &&
+        isValidPortalSummary(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(dniKey) &&
+        isAdmin() &&
+        existing().ownerId == request.auth.uid &&
+        isValidPortalSummary(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().updatedAt == request.time;
+      allow delete: if isValidId(dniKey) &&
+        isAdmin() &&
+        existing().ownerId == request.auth.uid;
+
+      match /messages/{messageId} {
+        allow get: if isValidId(dniKey) && isValidId(messageId) && existing().targetPortalKey == dniKey;
+        allow list: if isValidId(dniKey) && existing().targetPortalKey == dniKey;
+        allow create: if isValidId(dniKey) &&
+          isValidId(messageId) &&
+          isAdmin() &&
+          isValidPortalMessage(incoming()) &&
+          incoming().ownerId == request.auth.uid &&
+          incoming().targetPortalKey == dniKey &&
+          incoming().createdAt == request.time &&
+          ownsPortalParent(dniKey);
+        allow update: if isValidId(dniKey) &&
+          isValidId(messageId) &&
+          isValidPortalMessage(incoming()) && (
+            (
+              isAdmin() &&
+              existing().ownerId == request.auth.uid &&
+              incoming().ownerId == existing().ownerId &&
+              incoming().targetPortalKey == existing().targetPortalKey &&
+              incoming().createdAt == existing().createdAt
+            ) ||
+            (
+              incoming().ownerId == existing().ownerId &&
+              incoming().targetPortalKey == existing().targetPortalKey &&
+              incoming().senderName == existing().senderName &&
+              incoming().title == existing().title &&
+              incoming().body == existing().body &&
+              incoming().priority == existing().priority &&
+              incoming().dateKey == existing().dateKey &&
+              incoming().timeStr == existing().timeStr &&
+              incoming().createdAt == existing().createdAt &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['read']) &&
+              incoming().read == true
+            )
+          );
+        allow delete: if isValidId(dniKey) && isValidId(messageId) && isAdmin() && existing().ownerId == request.auth.uid;
+      }
+    }
+  }
+}

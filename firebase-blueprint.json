@@ -1,0 +1,771 @@
+{
+  "entities": {
+    "Gym": {
+      "title": "Gym",
+      "description": "Gym workspace profile and configuration owned by the manager.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "gymName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "ownerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "ownerEmail": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 150
+        },
+        "currencySymbol": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 5
+        },
+        "paymentBank": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "paymentHolder": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "paymentAlias": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "paymentCbu": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "paymentLink": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "paymentWhatsapp": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "paymentInstructions": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "logoUrl": {
+          "type": "string",
+          "maxLength": 80000,
+          "description": "Optional https:// URL or compressed base64 data URL (png/jpeg/webp) for the gym logo."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "gymName",
+        "ownerName",
+        "ownerEmail",
+        "currencySymbol",
+        "paymentBank",
+        "paymentHolder",
+        "paymentAlias",
+        "paymentCbu",
+        "paymentLink",
+        "paymentWhatsapp",
+        "paymentInstructions",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Plan": {
+      "title": "Plan",
+      "description": "Membership tier or pass offered by the gym.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "price": {
+          "type": "number"
+        },
+        "durationDays": {
+          "type": "integer"
+        },
+        "sessionsPerWeek": {
+          "type": "integer"
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "price",
+        "durationDays",
+        "sessionsPerWeek",
+        "description",
+        "active",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Member": {
+      "title": "Member",
+      "description": "Gym member profile with current financial balance, totals, and attendance counters.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "dni": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "portalPin": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 4,
+          "pattern": "^[0-9]{4}$"
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "planId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "planName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "paused", "expired"]
+        },
+        "membershipExpiresAt": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "balance": {
+          "type": "number"
+        },
+        "totalCharged": {
+          "type": "number"
+        },
+        "totalPaid": {
+          "type": "number"
+        },
+        "totalVisits": {
+          "type": "integer"
+        },
+        "lastVisitDate": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "routineId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "routineTitle": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "fullName",
+        "dni",
+        "phone",
+        "email",
+        "planId",
+        "planName",
+        "status",
+        "membershipExpiresAt",
+        "balance",
+        "totalCharged",
+        "totalPaid",
+        "totalVisits",
+        "lastVisitDate",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Routine": {
+      "title": "Routine",
+      "description": "Gym workout routine template created by admin and assigned to members.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "goal": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "level": {
+          "type": "string",
+          "enum": ["beginner", "intermediate", "advanced"]
+        },
+        "daysPerWeek": {
+          "type": "integer"
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "exercises": {
+          "type": "array",
+          "description": "List of up to 25 exercise items, each optionally including an https:// image or YouTube mediaUrl (maxLength 300)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "goal",
+        "level",
+        "daysPerWeek",
+        "notes",
+        "exercises",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Transaction": {
+      "title": "Transaction",
+      "description": "Financial movement: member payment, account charge, or gym operating expense.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "type": {
+          "type": "string",
+          "enum": ["payment", "charge", "expense"]
+        },
+        "memberId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "memberName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "amount": {
+          "type": "number"
+        },
+        "paymentMethod": {
+          "type": "string",
+          "enum": ["cash", "transfer", "debit", "credit", "qr", "account"]
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "dateKey": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "timeStr": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 5,
+          "pattern": "^[0-9]{2}:[0-9]{2}$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "type",
+        "memberId",
+        "memberName",
+        "amount",
+        "paymentMethod",
+        "category",
+        "description",
+        "dateKey",
+        "timeStr",
+        "createdAt"
+      ]
+    },
+    "Attendance": {
+      "title": "Attendance",
+      "description": "Daily gym check-in record per person.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "memberId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "memberName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "planName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "entryType": {
+          "type": "string",
+          "enum": ["member", "day_pass"]
+        },
+        "dateKey": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "timeStr": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 5,
+          "pattern": "^[0-9]{2}:[0-9]{2}$"
+        },
+        "balanceAtCheckIn": {
+          "type": "number"
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "memberId",
+        "memberName",
+        "planName",
+        "entryType",
+        "dateKey",
+        "timeStr",
+        "balanceAtCheckIn",
+        "notes",
+        "createdAt"
+      ]
+    },
+    "GymMessage": {
+      "title": "GymMessage",
+      "description": "Message sent by the gym administrator to members.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "targetMode": {
+          "type": "string",
+          "enum": ["single", "debtors", "all"]
+        },
+        "targetMemberId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "targetLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "body": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 600
+        },
+        "priority": {
+          "type": "string",
+          "enum": ["info", "payment_reminder", "urgent"]
+        },
+        "recipientCount": {
+          "type": "integer"
+        },
+        "dateKey": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "timeStr": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 5,
+          "pattern": "^[0-9]{2}:[0-9]{2}$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "targetMode",
+        "targetMemberId",
+        "targetLabel",
+        "title",
+        "body",
+        "priority",
+        "recipientCount",
+        "dateKey",
+        "timeStr",
+        "createdAt"
+      ]
+    },
+    "PortalSummary": {
+      "title": "PortalSummary",
+      "description": "Non-PII account and plan summary stored at portalByDni/{dniKey} keyed by SHA-256(DNI+PIN).",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "gymName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "logoUrl": {
+          "type": "string",
+          "maxLength": 80000,
+          "description": "Optional https:// URL or compressed base64 data URL (png/jpeg/webp) for the gym logo."
+        },
+        "memberName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "planName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "planIncludes": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "sessionsPerWeek": {
+          "type": "integer"
+        },
+        "durationDays": {
+          "type": "integer"
+        },
+        "planPrice": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "paused", "expired"]
+        },
+        "membershipExpiresAt": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "balance": {
+          "type": "number"
+        },
+        "totalCharged": {
+          "type": "number"
+        },
+        "totalPaid": {
+          "type": "number"
+        },
+        "totalVisits": {
+          "type": "integer"
+        },
+        "lastVisitDate": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "currencySymbol": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 5
+        },
+        "paymentBank": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "paymentHolder": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "paymentAlias": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "paymentCbu": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "paymentLink": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "paymentWhatsapp": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "paymentInstructions": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "routineTitle": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "routineGoal": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "routineLevel": {
+          "type": "string",
+          "enum": ["", "beginner", "intermediate", "advanced"]
+        },
+        "routineDaysPerWeek": {
+          "type": "integer"
+        },
+        "routineNotes": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "routineExercises": {
+          "type": "array",
+          "description": "List of up to 25 assigned exercise items, each optionally including an https:// image or YouTube mediaUrl (maxLength 300)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "gymName",
+        "memberName",
+        "planName",
+        "planIncludes",
+        "sessionsPerWeek",
+        "durationDays",
+        "planPrice",
+        "status",
+        "membershipExpiresAt",
+        "balance",
+        "totalCharged",
+        "totalPaid",
+        "totalVisits",
+        "lastVisitDate",
+        "currencySymbol",
+        "paymentBank",
+        "paymentHolder",
+        "paymentAlias",
+        "paymentCbu",
+        "paymentLink",
+        "paymentWhatsapp",
+        "paymentInstructions",
+        "updatedAt"
+      ]
+    },
+    "PortalMessage": {
+      "title": "PortalMessage",
+      "description": "Message delivered to a member's portal inbox with read tracking.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "targetPortalKey": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "senderName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "body": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 600
+        },
+        "priority": {
+          "type": "string",
+          "enum": ["info", "payment_reminder", "urgent"]
+        },
+        "read": {
+          "type": "boolean"
+        },
+        "dateKey": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "timeStr": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 5,
+          "pattern": "^[0-9]{2}:[0-9]{2}$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "targetPortalKey",
+        "senderName",
+        "title",
+        "body",
+        "priority",
+        "read",
+        "dateKey",
+        "timeStr",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/gyms/{gymId}": {
+      "schema": { "$ref": "#/entities/Gym" },
+      "description": "Gym workspace profile keyed by owner UID."
+    },
+    "/gyms/{gymId}/plans/{planId}": {
+      "schema": { "$ref": "#/entities/Plan" },
+      "description": "Membership plans belonging to a gym."
+    },
+    "/gyms/{gymId}/members/{memberId}": {
+      "schema": { "$ref": "#/entities/Member" },
+      "description": "Gym members with personal details and current monetary balance."
+    },
+    "/gyms/{gymId}/transactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/Transaction" },
+      "description": "Immutable financial ledger of payments, charges, and expenses."
+    },
+    "/gyms/{gymId}/attendance/{attendanceId}": {
+      "schema": { "$ref": "#/entities/Attendance" },
+      "description": "Daily check-in entries for tracking people per day."
+    },
+    "/gyms/{gymId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/GymMessage" },
+      "description": "Outbox of messages sent by the gym administrator."
+    },
+    "/gyms/{gymId}/routines/{routineId}": {
+      "schema": { "$ref": "#/entities/Routine" },
+      "description": "Workout routines created by the gym administrator."
+    },
+    "/portalByDni/{dniKey}": {
+      "schema": { "$ref": "#/entities/PortalSummary" },
+      "description": "Non-PII account, plan, routine, and payment details keyed by SHA-256(DNI+PIN)."
+    },
+    "/portalByDni/{dniKey}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/PortalMessage" },
+      "description": "Inbox messages delivered to a specific member portal key (SHA-256 of DNI+PIN)."
+    }
+  }
+}
