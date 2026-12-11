@@ -1,12 +1,10 @@
 {
-  "projectId": "gen-lang-client-0021196267",
-  "appId": "1:645006216269:web:15732bf52e6cfe9d7a2004",
-  "apiKey": "AIzaSyAd1XHeFKQOXWDyOgqyuRyVWhV8kpbtKec",
-  "authDomain": "gen-lang-client-0021196267.firebaseapp.com",
-  "firestoreDatabaseId": "ai-studio-dea27a66-dc23-4fe3-a728-b94fb93107d2",
-  "storageBucket": "gen-lang-client-0021196267.firebasestorage.app",
-  "messagingSenderId": "645006216269",
-  "measurementId": "",
-  "oAuthClientId": "645006216269-kdnkfpb0konii3h9m7mssqcsi29oeu8a.apps.googleusercontent.com",
-  "recaptchaSiteKey": ""
+  "projectId": "gymnasio-dc5f6",
+  "appId": "1:139907545402:web:62517517118ad3ce14b803",
+  "apiKey": "AIzaSyA5lPFzWoxk80IHuxSbNW4fG0iavrFWCtE",
+  "authDomain": "gymnasio-dc5f6.firebaseapp.com",
+  "firestoreDatabaseId": "(default)",
+  "storageBucket": "gymnasio-dc5f6.firebasestorage.app",
+  "messagingSenderId": "139907545402",
+  "measurementId": ""
 }
