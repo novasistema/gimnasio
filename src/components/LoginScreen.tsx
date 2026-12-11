@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { signInWithPopup, signOut } from 'firebase/auth';
-import { ArrowRight, Dumbbell, IdCard, KeyRound, ShieldCheck } from 'lucide-react';
+import { ArrowRight, Dumbbell, Eye, IdCard, KeyRound, ShieldCheck } from 'lucide-react';
 import { isAuthorizedAdminEmail, UNAUTHORIZED_ADMIN_MESSAGE } from '../lib/adminAuth';
 import { auth, googleProvider } from '../lib/firebase';
 import { normalizePin } from '../lib/formatters';
@@ -10,12 +10,14 @@ import { GymLogo } from './GymLogo';
 
 interface LoginScreenProps {
   onEnterMemberWithDniAndPin: (dni: string, pin: string) => Promise<string | null>;
+  onEnterDemo: () => void;
   externalAdminError?: string | null;
   onClearExternalAdminError?: () => void;
 }
 
 export function LoginScreen({
   onEnterMemberWithDniAndPin,
+  onEnterDemo,
   externalAdminError,
   onClearExternalAdminError,
 }: LoginScreenProps) {
@@ -191,15 +193,26 @@ export function LoginScreen({
               </div>
             )}
 
-            <button
-              type="button"
-              onClick={handleGoogleSignIn}
-              disabled={adminLoading}
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg bg-slate-900 text-white text-sm font-semibold hover:bg-slate-800 disabled:opacity-60 transition-colors cursor-pointer whitespace-nowrap"
-            >
-              <ShieldCheck className="w-4 h-4" />
-              <span>{adminLoading ? 'Conectando con Google...' : 'Entrar como Administrador con Google'}</span>
-            </button>
+            <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5">
+              <button
+                type="button"
+                onClick={handleGoogleSignIn}
+                disabled={adminLoading}
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg bg-slate-900 text-white text-sm font-semibold hover:bg-slate-800 disabled:opacity-60 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <ShieldCheck className="w-4 h-4" />
+                <span>{adminLoading ? 'Conectando con Google...' : 'Entrar como Administrador con Google'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onEnterDemo}
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-white border border-slate-300 text-slate-800 text-sm font-semibold hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Eye className="w-4 h-4 text-slate-600" />
+                <span>Ver demo del panel</span>
+              </button>
+            </div>
           </div>
         </div>
 

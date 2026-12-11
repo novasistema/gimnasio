@@ -1,11 +1,15 @@
 import { useEffect, useState } from 'react';
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import {
+  ArrowRight,
   Bell,
   CalendarCheck,
   CheckCircle2,
   ClipboardList,
   CloudUpload,
+  Eye,
+  IdCard,
+  KeyRound,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -79,12 +83,35 @@ import {
 } from './services/gymService';
 import {
   clearLocalGymStorage,
+  createDemoGymState,
+  DEMO_SAMPLE_PORTAL_CREDENTIALS,
   hasMeaningfulLocalData,
   isLocalMigrationDoneForUid,
   loadLocalGymState,
+  localAssignRoutineToMembers,
+  localCreateMember,
+  localDeleteAttendance,
+  localDeleteGymMessage,
+  localDeleteMember,
+  localDeletePlan,
+  localDeleteRoutine,
+  localDeleteTransaction,
+  localLookupPortalByDniAndPinInState,
+  localMarkPortalMessageReadInState,
+  localRecordCharge,
+  localRecordCheckIn,
+  localRecordDayPass,
+  localRecordExpense,
+  localRecordPayment,
+  localSavePlan,
+  localSaveRoutine,
+  localSendGymMessage,
+  localUpdateGymSettings,
+  localUpdateMemberProfile,
   markLocalMigrationDoneForUid,
   saveBrandingCache,
   setLocalAdminSessionActive,
+  setLocalPersistenceEnabled,
   type LocalGymState,
 } from './services/localGymService';
 import {
@@ -107,10 +134,27 @@ interface ActiveMemberPortalSession {
   summary: PortalSummary;
 }
 
+interface DemoPortalCredentialsSession {
+  dni: string;
+  pin: string;
+}
+
 function GymWorkspace() {
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [externalAdminError, setExternalAdminError] = useState<string | null>(null);
+
+  // Ephemeral Demo Mode State (strictly local in-memory, never touches Firebase)
+  const [demoState, setDemoState] = useState<LocalGymState | null>(null);
+  const [demoPortalCreds, setDemoPortalCreds] = useState<DemoPortalCredentialsSession | null>(null);
+  const [demoPortalModalOpen, setDemoPortalModalOpen] = useState(false);
+  const [demoPortalDniInput, setDemoPortalDniInput] = useState<string>(
+    DEMO_SAMPLE_PORTAL_CREDENTIALS.dni,
+  );
+  const [demoPortalPinInput, setDemoPortalPinInput] = useState<string>(
+    DEMO_SAMPLE_PORTAL_CREDENTIALS.pin,
+  );
+  const [demoPortalError, setDemoPortalError] = useState<string | null>(null);
 
   // Member DNI + PIN Portal Session (Cloud Firestore)
   const [memberPortal, setMemberPortal] = useState<ActiveMemberPortalSession | null>(null);
@@ -143,6 +187,8 @@ function GymWorkspace() {
   const [chargeMember, setChargeMember] = useState<Member | null>(null);
   const [expenseModalOpen, setExpenseModalOpen] = useState(false);
   const [dayPassDateKey, setDayPassDateKey] = useState<string | null>(null);
+
+  const isDemoMode = demoState !== null;
 
   useEffect(() => {
     setLocalAdminSessionActive(false);
@@ -190,7 +236,7 @@ function GymWorkspace() {
   const uid = user?.uid;
 
   useEffect(() => {
-    if (!authReady || !uid || !user) return;
+    if (!authReady || !uid || !user || isDemoMode) return;
     if (!isAuthorizedAdminEmail(user.email)) return;
     let active = true;
     setDataLoading(true);
@@ -283,12 +329,12 @@ function GymWorkspace() {
       unsubAttendance?.();
       unsubMessages?.();
     };
-  }, [authReady, uid, user]);
+  }, [authReady, uid, user, isDemoMode]);
 
   // Live sync for both portal summary & messages while a member views their DNI + PIN portal
   const portalKey = memberPortal?.portalKey;
   useEffect(() => {
-    if (!portalKey) return;
+    if (!portalKey || isDemoMode) return;
 
     const unsubSummary = subscribePortalSummary(
       portalKey,
@@ -358,7 +404,70 @@ function GymWorkspace() {
     return 'DNI o PIN incorrectos. Verifica los datos o solicita tu PIN de 4 dígitos en recepción.';
   };
 
+  const handleEnterDemo = () => {
+    setLocalPersistenceEnabled(false);
+    setDemoState(createDemoGymState());
+    setDemoPortalCreds(null);
+    setDemoPortalModalOpen(false);
+    setDemoPortalDniInput(DEMO_SAMPLE_PORTAL_CREDENTIALS.dni);
+    setDemoPortalPinInput(DEMO_SAMPLE_PORTAL_CREDENTIALS.pin);
+    setDemoPortalError(null);
+    setActiveTab('dashboard');
+    setMobileMenuOpen(false);
+    setMessageTargetMemberId(undefined);
+    setMemberFormOpen(false);
+    setEditingMember(null);
+    setDetailMemberId(null);
+    setPaymentMember(null);
+    setChargeMember(null);
+    setExpenseModalOpen(false);
+    setDayPassDateKey(null);
+  };
+
+  const handleExitDemo = () => {
+    setLocalPersistenceEnabled(true);
+    setDemoState(null);
+    setDemoPortalCreds(null);
+    setDemoPortalModalOpen(false);
+    setDemoPortalError(null);
+    setMemberFormOpen(false);
+    setEditingMember(null);
+    setDetailMemberId(null);
+    setPaymentMember(null);
+    setChargeMember(null);
+    setExpenseModalOpen(false);
+    setDayPassDateKey(null);
+    setMobileMenuOpen(false);
+  };
+
+  const handleOpenDemoPortalSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!demoState) return;
+    const cleanDni = normalizeDni(demoPortalDniInput);
+    const cleanPin = normalizePin(demoPortalPinInput);
+    if (!cleanDni) {
+      setDemoPortalError('Ingresa un DNI de ejemplo.');
+      return;
+    }
+    if (!FIELD_PATTERNS.PIN.test(cleanPin)) {
+      setDemoPortalError('El PIN debe tener 4 dígitos.');
+      return;
+    }
+    const found = localLookupPortalByDniAndPinInState(demoState, cleanDni, cleanPin);
+    if (!found) {
+      setDemoPortalError('DNI o PIN no coinciden con ningún socio de la demo.');
+      return;
+    }
+    setDemoPortalError(null);
+    setDemoPortalModalOpen(false);
+    setDemoPortalCreds({ dni: cleanDni, pin: cleanPin });
+  };
+
   const handleSignOut = async () => {
+    if (isDemoMode) {
+      handleExitDemo();
+      return;
+    }
     if (user) {
       await signOut(auth);
     }
@@ -396,7 +505,109 @@ function GymWorkspace() {
     setPendingLocalMigration(null);
   };
 
-  // Member DNI + PIN Portal View
+  const demoBanner = isDemoMode ? (
+    <div className="sticky top-0 z-50 bg-slate-900 text-white border-b border-slate-800 px-3 sm:px-6 py-2">
+      <div className="max-w-[1440px] mx-auto flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+          <span className="font-semibold text-orange-400">
+            Modo demo — los cambios no se guardan
+          </span>
+          <span className="hidden sm:inline text-slate-500" aria-hidden="true">
+            |
+          </span>
+          <span className="text-slate-200 font-mono tabular-nums">
+            Portal socio: DNI {DEMO_SAMPLE_PORTAL_CREDENTIALS.dni} · PIN{' '}
+            {DEMO_SAMPLE_PORTAL_CREDENTIALS.pin}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          {demoPortalCreds ? (
+            <button
+              type="button"
+              onClick={() => setDemoPortalCreds(null)}
+              className="px-3 py-1.5 text-xs font-semibold text-slate-900 bg-white hover:bg-slate-100 rounded-md transition-colors cursor-pointer whitespace-nowrap"
+            >
+              Volver al panel demo
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                setDemoPortalDniInput(DEMO_SAMPLE_PORTAL_CREDENTIALS.dni);
+                setDemoPortalPinInput(DEMO_SAMPLE_PORTAL_CREDENTIALS.pin);
+                setDemoPortalError(null);
+                setDemoPortalModalOpen(true);
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-900 bg-orange-400 hover:bg-orange-300 rounded-md transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Eye className="w-3.5 h-3.5" />
+              Probar portal socio
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={handleExitDemo}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-md transition-colors cursor-pointer whitespace-nowrap"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            Salir de la demo
+          </button>
+        </div>
+      </div>
+    </div>
+  ) : null;
+
+  // Demo Member Portal View (100% local in-memory, zero Firebase reads/writes)
+  if (isDemoMode && demoState && demoPortalCreds) {
+    const demoPortalData = localLookupPortalByDniAndPinInState(
+      demoState,
+      demoPortalCreds.dni,
+      demoPortalCreds.pin,
+    );
+    if (demoPortalData) {
+      return (
+        <div className="min-h-screen flex flex-col">
+          {demoBanner}
+          <div className="flex-1">
+            <MemberPortalView
+              dni={demoPortalCreds.dni}
+              summary={demoPortalData.summary}
+              messages={demoPortalData.messages}
+              recentTransactions={demoPortalData.memberTransactions}
+              recentAttendance={demoPortalData.memberAttendance}
+              onMarkRead={async (msgId) => {
+                setDemoState((prev) =>
+                  prev
+                    ? localMarkPortalMessageReadInState(prev, demoPortalData.portalKey, msgId)
+                    : prev,
+                );
+              }}
+              onMarkAllRead={async () => {
+                setDemoState((prev) => {
+                  if (!prev) return prev;
+                  let next = prev;
+                  for (const msg of demoPortalData.messages) {
+                    if (!msg.read) {
+                      next = localMarkPortalMessageReadInState(
+                        next,
+                        demoPortalData.portalKey,
+                        msg.id,
+                      );
+                    }
+                  }
+                  return next;
+                });
+              }}
+              onExit={() => setDemoPortalCreds(null)}
+            />
+          </div>
+        </div>
+      );
+    }
+  }
+
+  // Member DNI + PIN Portal View (Firebase)
   if (memberPortal) {
     return (
       <MemberPortalView
@@ -420,34 +631,44 @@ function GymWorkspace() {
     );
   }
 
-  if (!user) {
+  if (!user && !isDemoMode) {
     return (
       <LoginScreen
         onEnterMemberWithDniAndPin={handleEnterMemberWithDniAndPin}
+        onEnterDemo={handleEnterDemo}
         externalAdminError={externalAdminError}
         onClearExternalAdminError={() => setExternalAdminError(null)}
       />
     );
   }
 
-  const currencySymbol = gym?.currencySymbol || '$';
+  const activeGym = isDemoMode ? demoState.gym : gym;
+  const activePlans = isDemoMode ? demoState.plans : plans;
+  const activeRoutines = isDemoMode ? demoState.routines : routines;
+  const activeMembers = isDemoMode ? demoState.members : members;
+  const activeTransactions = isDemoMode ? demoState.transactions : transactions;
+  const activeAttendance = isDemoMode ? demoState.attendance : attendance;
+  const activeMessages = isDemoMode ? demoState.messages : gymMessages;
+  const activeUid = user?.uid || 'demo_gym';
+
+  const currencySymbol = activeGym?.currencySymbol || '$';
   const portalCtx: PortalSyncContext = {
-    gymName: gym?.gymName || 'Forja Gym',
-    logoUrl: gym?.logoUrl || '',
+    gymName: activeGym?.gymName || 'Forja Gym',
+    logoUrl: activeGym?.logoUrl || '',
     currencySymbol,
-    paymentBank: gym?.paymentBank || '',
-    paymentHolder: gym?.paymentHolder || '',
-    paymentAlias: gym?.paymentAlias || '',
-    paymentCbu: gym?.paymentCbu || '',
-    paymentLink: gym?.paymentLink || '',
-    paymentWhatsapp: gym?.paymentWhatsapp || '',
-    paymentInstructions: gym?.paymentInstructions || '',
-    plans,
-    routines,
+    paymentBank: activeGym?.paymentBank || '',
+    paymentHolder: activeGym?.paymentHolder || '',
+    paymentAlias: activeGym?.paymentAlias || '',
+    paymentCbu: activeGym?.paymentCbu || '',
+    paymentLink: activeGym?.paymentLink || '',
+    paymentWhatsapp: activeGym?.paymentWhatsapp || '',
+    paymentInstructions: activeGym?.paymentInstructions || '',
+    plans: activePlans,
+    routines: activeRoutines,
   };
 
   const detailMember = detailMemberId
-    ? members.find((m) => m.id === detailMemberId) || null
+    ? activeMembers.find((m) => m.id === detailMemberId) || null
     : null;
 
   const navItems: {
@@ -478,19 +699,22 @@ function GymWorkspace() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 flex overflow-x-hidden">
+    <div className="min-h-screen bg-slate-50 flex flex-col overflow-x-hidden">
+      {demoBanner}
+
+      <div className="flex-1 flex min-w-0">
       {/* Desktop Sidebar */}
       <aside className="hidden lg:flex w-64 shrink-0 bg-white border-r border-slate-200 flex-col justify-between">
         <div>
           <div className="h-16 px-6 border-b border-slate-200 flex items-center gap-2.5">
             <GymLogo
-              logoUrl={gym?.logoUrl}
-              gymName={gym?.gymName}
+              logoUrl={activeGym?.logoUrl}
+              gymName={activeGym?.gymName}
               sizeClass="w-8 h-8 rounded-lg"
               iconClass="w-4 h-4"
             />
             <span className="font-display text-lg font-bold text-slate-900 truncate">
-              {gym?.gymName || 'Forja Gym'}
+              {activeGym?.gymName || 'Forja Gym'}
             </span>
           </div>
 
@@ -523,10 +747,14 @@ function GymWorkspace() {
         <div className="p-4 border-t border-slate-200">
           <div className="mb-3 px-2">
             <p className="text-xs font-semibold text-slate-900 truncate">
-              {user.displayName || gym?.ownerName || 'Administrador'}
+              {isDemoMode
+                ? 'Modo Demo'
+                : user?.displayName || activeGym?.ownerName || 'Administrador'}
             </p>
             <p className="text-[11px] text-slate-500 truncate">
-              {user.email || 'Administrador Firebase'}
+              {isDemoMode
+                ? 'Datos locales de prueba'
+                : user?.email || 'Administrador Firebase'}
             </p>
           </div>
           <button
@@ -535,7 +763,7 @@ function GymWorkspace() {
             className="w-full flex items-center gap-2 px-3 py-2 text-xs font-medium text-slate-600 hover:text-red-700 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
           >
             <LogOut className="w-3.5 h-3.5" />
-            Cerrar sesión
+            {isDemoMode ? 'Salir de la demo' : 'Cerrar sesión'}
           </button>
         </div>
       </aside>
@@ -552,13 +780,13 @@ function GymWorkspace() {
               <div className="h-16 px-5 border-b border-slate-200 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
                   <GymLogo
-                    logoUrl={gym?.logoUrl}
-                    gymName={gym?.gymName}
+                    logoUrl={activeGym?.logoUrl}
+                    gymName={activeGym?.gymName}
                     sizeClass="w-7 h-7 rounded-md"
                     iconClass="w-3.5 h-3.5"
                   />
                   <span className="font-display text-lg font-bold text-slate-900 truncate">
-                    {gym?.gymName || 'Forja Gym'}
+                    {activeGym?.gymName || 'Forja Gym'}
                   </span>
                 </div>
                 <button
@@ -603,7 +831,7 @@ function GymWorkspace() {
                 className="w-full flex items-center gap-2 px-3 py-2 text-xs font-medium text-slate-600 hover:text-red-700 hover:bg-red-50 rounded-lg cursor-pointer"
               >
                 <LogOut className="w-3.5 h-3.5" />
-                Cerrar sesión
+                {isDemoMode ? 'Salir de la demo' : 'Cerrar sesión'}
               </button>
             </div>
           </aside>
@@ -612,7 +840,11 @@ function GymWorkspace() {
 
       {/* Main Content */}
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="sticky top-0 z-30 h-14 sm:h-16 bg-white border-b border-slate-200 px-4 sm:px-8 flex items-center justify-between gap-3 shrink-0">
+        <header
+          className={`${
+            isDemoMode ? 'relative' : 'sticky top-0 z-30'
+          } h-14 sm:h-16 bg-white border-b border-slate-200 px-4 sm:px-8 flex items-center justify-between gap-3 shrink-0`}
+        >
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
@@ -624,8 +856,8 @@ function GymWorkspace() {
             </button>
             <div className="lg:hidden">
               <GymLogo
-                logoUrl={gym?.logoUrl}
-                gymName={gym?.gymName}
+                logoUrl={activeGym?.logoUrl}
+                gymName={activeGym?.gymName}
                 sizeClass="w-7 h-7 rounded-md"
                 iconClass="w-3.5 h-3.5"
               />
@@ -656,7 +888,7 @@ function GymWorkspace() {
         </header>
 
         <main className="flex-1 p-3.5 sm:p-6 lg:p-8 pb-24 lg:pb-8 max-w-[1440px] w-full mx-auto space-y-5">
-          {migrationNotice && (
+          {!isDemoMode && migrationNotice && (
             <div className="p-4 rounded-xl border border-emerald-200 bg-emerald-50 flex items-start justify-between gap-3">
               <div className="flex items-start gap-2.5">
                 <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
@@ -675,7 +907,7 @@ function GymWorkspace() {
             </div>
           )}
 
-          {pendingLocalMigration && (
+          {!isDemoMode && pendingLocalMigration && (
             <div className="p-4 rounded-xl border border-orange-200 bg-orange-50 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex items-start gap-2.5">
                 <CloudUpload className="w-4 h-4 text-orange-700 shrink-0 mt-0.5" />
@@ -711,14 +943,18 @@ function GymWorkspace() {
 
           {activeTab === 'dashboard' && (
             <DashboardView
-              members={members}
-              transactions={transactions}
-              attendance={attendance}
+              members={activeMembers}
+              transactions={activeTransactions}
+              attendance={activeAttendance}
               currencySymbol={currencySymbol}
-              loading={dataLoading || migratingLocal}
+              loading={!isDemoMode && (dataLoading || migratingLocal)}
               onNavigate={setActiveTab}
               onCheckInMember={async (member) => {
-                await recordMemberCheckIn(user.uid, member, undefined, portalCtx);
+                if (isDemoMode) {
+                  setDemoState((prev) => (prev ? localRecordCheckIn(prev, member) : prev));
+                  return;
+                }
+                await recordMemberCheckIn(activeUid, member, undefined, portalCtx);
               }}
               onOpenNewMember={() => {
                 setEditingMember(null);
@@ -728,14 +964,18 @@ function GymWorkspace() {
               onOpenPayment={(member) => setPaymentMember(member)}
               onOpenMemberDetail={(member) => setDetailMemberId(member.id)}
               onSeedSampleData={async () => {
-                await seedSampleGymData(user.uid, portalCtx.gymName, currencySymbol);
+                if (isDemoMode) {
+                  setDemoState(createDemoGymState());
+                  return;
+                }
+                await seedSampleGymData(activeUid, portalCtx.gymName, currencySymbol);
               }}
             />
           )}
 
           {activeTab === 'members' && (
             <MembersView
-              members={members}
+              members={activeMembers}
               currencySymbol={currencySymbol}
               onOpenNewMember={() => {
                 setEditingMember(null);
@@ -745,38 +985,67 @@ function GymWorkspace() {
               onOpenPayment={(member) => setPaymentMember(member)}
               onOpenCharge={(member) => setChargeMember(member)}
               onCheckInMember={async (member) => {
-                await recordMemberCheckIn(user.uid, member, undefined, portalCtx);
+                if (isDemoMode) {
+                  setDemoState((prev) => (prev ? localRecordCheckIn(prev, member) : prev));
+                  return;
+                }
+                await recordMemberCheckIn(activeUid, member, undefined, portalCtx);
               }}
             />
           )}
 
           {activeTab === 'routines' && (
             <RoutinesView
-              routines={routines}
-              members={members}
+              routines={activeRoutines}
+              members={activeMembers}
               onSaveRoutine={async (input) => {
-                return await saveRoutine(user.uid, input, members, portalCtx);
+                if (isDemoMode && demoState) {
+                  const res = localSaveRoutine(demoState, input);
+                  setDemoState(res.nextState);
+                  return res.routineId;
+                }
+                return await saveRoutine(activeUid, input, activeMembers, portalCtx);
               }}
               onDeleteRoutine={async (routineId) => {
-                await deleteRoutine(user.uid, routineId, members, portalCtx);
+                if (isDemoMode) {
+                  setDemoState((prev) => (prev ? localDeleteRoutine(prev, routineId) : prev));
+                  return;
+                }
+                await deleteRoutine(activeUid, routineId, activeMembers, portalCtx);
               }}
               onAssignRoutine={async (routine, memberIds) => {
-                await assignRoutineToMembers(user.uid, routine, memberIds, members, portalCtx);
+                if (isDemoMode) {
+                  setDemoState((prev) =>
+                    prev ? localAssignRoutineToMembers(prev, routine, memberIds) : prev,
+                  );
+                  return;
+                }
+                await assignRoutineToMembers(activeUid, routine, memberIds, activeMembers, portalCtx);
               }}
             />
           )}
 
           {activeTab === 'attendance' && (
             <AttendanceView
-              members={members}
-              attendance={attendance}
+              members={activeMembers}
+              attendance={activeAttendance}
               currencySymbol={currencySymbol}
               onCheckInMember={async (member, dateKey) => {
-                await recordMemberCheckIn(user.uid, member, { dateKey }, portalCtx);
+                if (isDemoMode) {
+                  setDemoState((prev) =>
+                    prev ? localRecordCheckIn(prev, member, { dateKey }) : prev,
+                  );
+                  return;
+                }
+                await recordMemberCheckIn(activeUid, member, { dateKey }, portalCtx);
               }}
               onOpenDayPass={(dateKey) => setDayPassDateKey(dateKey)}
               onDeleteAttendance={async (record) => {
-                await deleteAttendanceRecord(user.uid, record, members, portalCtx);
+                if (isDemoMode) {
+                  setDemoState((prev) => (prev ? localDeleteAttendance(prev, record) : prev));
+                  return;
+                }
+                await deleteAttendanceRecord(activeUid, record, activeMembers, portalCtx);
               }}
               onOpenMemberDetail={(member) => setDetailMemberId(member.id)}
             />
@@ -784,14 +1053,18 @@ function GymWorkspace() {
 
           {activeTab === 'finance' && (
             <FinanceView
-              transactions={transactions}
-              members={members}
+              transactions={activeTransactions}
+              members={activeMembers}
               currencySymbol={currencySymbol}
               onOpenExpense={() => setExpenseModalOpen(true)}
               onOpenPaymentForMember={(member) => setPaymentMember(member)}
               onOpenPaymentSettings={() => setActiveTab('plans')}
               onDeleteTransaction={async (tx) => {
-                await deleteTransactionRecord(user.uid, tx, members, portalCtx);
+                if (isDemoMode) {
+                  setDemoState((prev) => (prev ? localDeleteTransaction(prev, tx) : prev));
+                  return;
+                }
+                await deleteTransactionRecord(activeUid, tx, activeMembers, portalCtx);
               }}
               onOpenMemberDetail={(member) => setDetailMemberId(member.id)}
             />
@@ -800,37 +1073,58 @@ function GymWorkspace() {
           {activeTab === 'messages' && (
             <MessagesView
               key={messageTargetMemberId || 'all'}
-              members={members}
-              messages={gymMessages}
+              members={activeMembers}
+              messages={activeMessages}
               currencySymbol={currencySymbol}
               initialTargetMemberId={messageTargetMemberId}
               onSendMessage={async (input) => {
-                return await sendGymMessage(user.uid, input, members, portalCtx);
+                if (isDemoMode && demoState) {
+                  const res = localSendGymMessage(demoState, input);
+                  setDemoState(res.nextState);
+                  return res.sentCount;
+                }
+                return await sendGymMessage(activeUid, input, activeMembers, portalCtx);
               }}
               onDeleteMessage={async (messageId) => {
-                await deleteGymMessage(user.uid, messageId);
+                if (isDemoMode) {
+                  setDemoState((prev) => (prev ? localDeleteGymMessage(prev, messageId) : prev));
+                  return;
+                }
+                await deleteGymMessage(activeUid, messageId);
               }}
             />
           )}
 
           {activeTab === 'plans' && (
             <PlansView
-              gym={gym}
-              plans={plans}
+              gym={activeGym}
+              plans={activePlans}
               onSavePlan={async (input) => {
-                await savePlan(user.uid, input, members, portalCtx);
+                if (isDemoMode) {
+                  setDemoState((prev) => (prev ? localSavePlan(prev, input) : prev));
+                  return;
+                }
+                await savePlan(activeUid, input, activeMembers, portalCtx);
               }}
               onDeletePlan={async (planId) => {
-                await deletePlan(user.uid, planId);
+                if (isDemoMode) {
+                  setDemoState((prev) => (prev ? localDeletePlan(prev, planId) : prev));
+                  return;
+                }
+                await deletePlan(activeUid, planId);
               }}
               onUpdateGymSettings={async (updates) => {
+                if (isDemoMode) {
+                  setDemoState((prev) => (prev ? localUpdateGymSettings(prev, updates) : prev));
+                  return;
+                }
                 await updateGymSettings(
-                  user.uid,
+                  activeUid,
                   updates,
-                  user.email || '',
-                  members,
-                  plans,
-                  routines,
+                  user?.email || '',
+                  activeMembers,
+                  activePlans,
+                  activeRoutines,
                 );
                 setGym((prev) => (prev ? { ...prev, ...updates } : prev));
                 saveBrandingCache(updates.gymName, updates.logoUrl);
@@ -838,6 +1132,7 @@ function GymWorkspace() {
             />
           )}
         </main>
+      </div>
       </div>
 
       {/* Mobile Bottom Navigation */}
@@ -872,8 +1167,8 @@ function GymWorkspace() {
       {/* Modals */}
       {memberFormOpen && (
         <MemberFormModal
-          plans={plans}
-          routines={routines}
+          plans={activePlans}
+          routines={activeRoutines}
           currencySymbol={currencySymbol}
           editingMember={editingMember}
           onClose={() => {
@@ -881,11 +1176,21 @@ function GymWorkspace() {
             setEditingMember(null);
           }}
           onSaveNew={async (data) => {
-            await createMemberWithInitialLedger(user.uid, data, portalCtx);
+            if (isDemoMode) {
+              setDemoState((prev) => (prev ? localCreateMember(prev, data) : prev));
+              return;
+            }
+            await createMemberWithInitialLedger(activeUid, data, portalCtx);
           }}
           onSaveEdit={async (_memberId, data) => {
             if (editingMember) {
-              await updateMemberProfile(user.uid, editingMember, data, portalCtx);
+              if (isDemoMode) {
+                setDemoState((prev) =>
+                  prev ? localUpdateMemberProfile(prev, editingMember.id, data) : prev,
+                );
+                return;
+              }
+              await updateMemberProfile(activeUid, editingMember, data, portalCtx);
             }
           }}
         />
@@ -894,9 +1199,9 @@ function GymWorkspace() {
       {detailMember && (
         <MemberDetailModal
           member={detailMember}
-          routines={routines}
-          transactions={transactions}
-          attendance={attendance}
+          routines={activeRoutines}
+          transactions={activeTransactions}
+          attendance={activeAttendance}
           currencySymbol={currencySymbol}
           onClose={() => setDetailMemberId(null)}
           onEdit={(member) => {
@@ -906,7 +1211,11 @@ function GymWorkspace() {
           onRecordPayment={(member) => setPaymentMember(member)}
           onRecordCharge={(member) => setChargeMember(member)}
           onCheckIn={async (member) => {
-            await recordMemberCheckIn(user.uid, member, undefined, portalCtx);
+            if (isDemoMode) {
+              setDemoState((prev) => (prev ? localRecordCheckIn(prev, member) : prev));
+              return;
+            }
+            await recordMemberCheckIn(activeUid, member, undefined, portalCtx);
           }}
           onSendMessage={(member) => {
             setDetailMemberId(null);
@@ -914,10 +1223,26 @@ function GymWorkspace() {
             setActiveTab('messages');
           }}
           onAssignRoutine={async (member, routine) => {
-            await assignRoutineToMembers(user.uid, routine, [member.id], members, portalCtx);
+            if (isDemoMode) {
+              setDemoState((prev) =>
+                prev ? localAssignRoutineToMembers(prev, routine, [member.id]) : prev,
+              );
+              return;
+            }
+            await assignRoutineToMembers(
+              activeUid,
+              routine,
+              [member.id],
+              activeMembers,
+              portalCtx,
+            );
           }}
           onDeleteMember={async (member) => {
-            await deleteMember(user.uid, member);
+            if (isDemoMode) {
+              setDemoState((prev) => (prev ? localDeleteMember(prev, member.id) : prev));
+              return;
+            }
+            await deleteMember(activeUid, member);
           }}
         />
       )}
@@ -928,7 +1253,13 @@ function GymWorkspace() {
           currencySymbol={currencySymbol}
           onClose={() => setPaymentMember(null)}
           onConfirm={async (data) => {
-            await recordMemberPayment(user.uid, paymentMember, data, portalCtx);
+            if (isDemoMode) {
+              setDemoState((prev) =>
+                prev ? localRecordPayment(prev, paymentMember, data) : prev,
+              );
+              return;
+            }
+            await recordMemberPayment(activeUid, paymentMember, data, portalCtx);
           }}
         />
       )}
@@ -936,11 +1267,15 @@ function GymWorkspace() {
       {chargeMember && (
         <ChargeModal
           member={chargeMember}
-          plans={plans}
+          plans={activePlans}
           currencySymbol={currencySymbol}
           onClose={() => setChargeMember(null)}
           onConfirm={async (data) => {
-            await recordMemberCharge(user.uid, chargeMember, data, portalCtx);
+            if (isDemoMode) {
+              setDemoState((prev) => (prev ? localRecordCharge(prev, chargeMember, data) : prev));
+              return;
+            }
+            await recordMemberCharge(activeUid, chargeMember, data, portalCtx);
           }}
         />
       )}
@@ -950,21 +1285,128 @@ function GymWorkspace() {
           currencySymbol={currencySymbol}
           onClose={() => setExpenseModalOpen(false)}
           onConfirm={async (data) => {
-            await recordGymExpense(user.uid, data);
+            if (isDemoMode) {
+              setDemoState((prev) => (prev ? localRecordExpense(prev, data) : prev));
+              return;
+            }
+            await recordGymExpense(activeUid, data);
           }}
         />
       )}
 
       {dayPassDateKey && (
         <DayPassModal
-          plans={plans}
+          plans={activePlans}
           currencySymbol={currencySymbol}
           defaultDateKey={dayPassDateKey}
           onClose={() => setDayPassDateKey(null)}
           onConfirm={async (data) => {
-            await recordDayPassEntry(user.uid, data);
+            if (isDemoMode) {
+              setDemoState((prev) => (prev ? localRecordDayPass(prev, data) : prev));
+              return;
+            }
+            await recordDayPassEntry(activeUid, data);
           }}
         />
+      )}
+
+      {/* Demo Member Portal Verification Modal */}
+      {isDemoMode && demoPortalModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/50 p-0 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full max-w-md bg-white border border-slate-200 rounded-t-2xl sm:rounded-xl shadow-lg overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-200 flex items-start justify-between gap-3">
+              <div>
+                <h2 className="font-display text-lg font-semibold text-slate-900 flex items-center gap-2">
+                  <IdCard className="w-4 h-4 text-orange-600" />
+                  Probar portal del socio (Demo)
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Ingresa con el DNI y PIN de cualquier socio cargado en la demo.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDemoPortalModalOpen(false)}
+                aria-label="Cerrar"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleOpenDemoPortalSubmit} className="p-5 space-y-4">
+              <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-700 space-y-1">
+                <p className="font-semibold text-slate-900">Accesos de ejemplo:</p>
+                <p className="font-mono tabular-nums">
+                  Al día ({DEMO_SAMPLE_PORTAL_CREDENTIALS.memberName}): DNI{' '}
+                  {DEMO_SAMPLE_PORTAL_CREDENTIALS.dni} · PIN{' '}
+                  {DEMO_SAMPLE_PORTAL_CREDENTIALS.pin}
+                </p>
+                <p className="font-mono tabular-nums text-slate-600">
+                  Con deuda (Martín Gómez): DNI 35910442 · PIN 5678
+                </p>
+              </div>
+
+              {demoPortalError && (
+                <div className="p-3 rounded-lg border border-red-200 bg-red-50 text-xs text-red-700">
+                  {demoPortalError}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                <div className="sm:col-span-7">
+                  <label className="block text-xs font-medium text-slate-700 mb-1">DNI</label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={demoPortalDniInput}
+                    onChange={(e) => setDemoPortalDniInput(e.target.value)}
+                    placeholder="38451209"
+                    className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:border-slate-900"
+                  />
+                </div>
+                <div className="sm:col-span-5">
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    PIN (4 dígitos)
+                  </label>
+                  <div className="relative">
+                    <KeyRound className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={4}
+                      value={demoPortalPinInput}
+                      onChange={(e) => setDemoPortalPinInput(normalizePin(e.target.value))}
+                      placeholder="1234"
+                      className="w-full pl-8 pr-3 py-2 text-sm font-mono tracking-widest border border-slate-300 rounded-lg focus:outline-none focus:border-slate-900"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setDemoPortalModalOpen(false)}
+                  className="px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-lg cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-orange-600 hover:bg-orange-700 rounded-lg cursor-pointer"
+                >
+                  <span>Entrar al portal demo</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
       )}
     </div>
   );
