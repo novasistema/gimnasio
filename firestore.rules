@@ -43,7 +43,7 @@ service cloud.firestore {
 
     function isAdmin() {
       return isVerifiedUser() &&
-        request.auth.token.email in ['mauri24serassio@gmail.com', 'EMAIL_DEL_DUEÑO_DEL_GIMNASIO'];
+        request.auth.token.email in ['mauri24serassio@gmail.com', 'victoriamontinegro@gmail.com'];
     }
 
     function isGymOwnerPath(gymId) {

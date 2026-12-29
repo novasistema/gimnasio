@@ -1,6 +1,6 @@
 export const AUTHORIZED_ADMIN_EMAILS = [
   'mauri24serassio@gmail.com',
-  'EMAIL_DEL_DUEÑO_DEL_GIMNASIO',
+  'victoriamontinegro@gmail.com',
 ] as const;
 
 export const UNAUTHORIZED_ADMIN_MESSAGE = 'Esta cuenta no tiene acceso al panel';
