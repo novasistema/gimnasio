@@ -1,4 +1,11 @@
 import {
+  DISCOUNT_CATEGORY,
+  SURCHARGE_CATEGORY,
+  getBillingAdjustSettings,
+  toBillingAdjustFields,
+  type BillingAdjustSettings,
+} from '../lib/billingAdjust';
+import {
   collection,
   deleteDoc,
   doc,
@@ -110,6 +117,7 @@ export interface PortalSyncContext {
   paymentLink?: string;
   paymentWhatsapp?: string;
   paymentInstructions?: string;
+  billingAdjust?: BillingAdjustSettings;
   plans: Plan[];
   routines: Routine[];
 }
@@ -168,6 +176,7 @@ function attachPortalSummaryWrite(
     paymentLink: sanitizePaymentLink(ctx?.paymentLink),
     paymentWhatsapp: clampStr(ctx?.paymentWhatsapp, FIELD_LIMITS.PAYMENT_WHATSAPP_MAX),
     paymentInstructions: clampStr(ctx?.paymentInstructions, FIELD_LIMITS.PAYMENT_INSTRUCTIONS_MAX),
+    ...(ctx?.billingAdjust ? toBillingAdjustFields(ctx.billingAdjust) : {}),
     routineTitle: clampStr(matchedRoutine?.title || '', FIELD_LIMITS.ROUTINE_TITLE_MAX),
     routineGoal: clampStr(matchedRoutine?.goal || '', FIELD_LIMITS.ROUTINE_GOAL_MAX),
     routineLevel: (matchedRoutine?.level || '') as '' | RoutineLevel,
@@ -209,6 +218,7 @@ export async function ensureGymProfile(user: User): Promise<GymProfile> {
         paymentWhatsapp: typeof data.paymentWhatsapp === 'string' ? data.paymentWhatsapp : '',
         paymentInstructions: typeof data.paymentInstructions === 'string' ? data.paymentInstructions : '',
         logoUrl: sanitizeLogoUrl(typeof data.logoUrl === 'string' ? data.logoUrl : ''),
+        ...toBillingAdjustFields(getBillingAdjustSettings(data)),
         createdAt: data.createdAt,
         updatedAt: data.updatedAt,
       };
@@ -255,6 +265,7 @@ export interface GymSettingsUpdateInput {
   paymentWhatsapp: string;
   paymentInstructions: string;
   logoUrl?: string;
+  billingAdjust?: BillingAdjustSettings;
 }
 
 export async function updateGymSettings(
@@ -292,6 +303,7 @@ export async function updateGymSettings(
       paymentWhatsapp: cleanWhatsapp,
       paymentInstructions: cleanInstructions,
       logoUrl: cleanLogoUrl,
+      ...(updates.billingAdjust ? toBillingAdjustFields(updates.billingAdjust) : {}),
       updatedAt: serverTimestamp(),
     });
 
@@ -306,6 +318,7 @@ export async function updateGymSettings(
       paymentLink: cleanLink,
       paymentWhatsapp: cleanWhatsapp,
       paymentInstructions: cleanInstructions,
+      billingAdjust: updates.billingAdjust,
       plans,
       routines,
     };
@@ -857,6 +870,7 @@ export async function recordMemberPayment(
     description: string;
     dateKey?: string;
     timeStr?: string;
+    adjustment?: { kind: 'discount' | 'surcharge'; amount: number };
   },
   portalCtx?: PortalSyncContext,
 ): Promise<void> {
@@ -867,8 +881,41 @@ export async function recordMemberPayment(
     const txRef = doc(collection(db, 'gyms', uid, 'transactions'));
     const memberRef = doc(db, 'gyms', uid, 'members', member.id);
     const portalKey = await computePortalKey(member.dni, member.portalPin);
+    const txDateKey = safeDateKey(input.dateKey, getTodayDateKey());
 
-    const nextBalance = clampNum(member.balance + amount, -FIELD_LIMITS.MAX_AMOUNT, FIELD_LIMITS.MAX_AMOUNT);
+    let baseBalance = member.balance;
+    let nextCharged = member.totalCharged;
+    const adj = input.adjustment;
+    if (adj && adj.amount > 0) {
+      const adjAmount = clampNum(Math.round(adj.amount), 1, FIELD_LIMITS.MAX_AMOUNT);
+      const adjRef = doc(collection(db, 'gyms', uid, 'transactions'));
+      const isDiscount = adj.kind === 'discount';
+      batch.set(adjRef, {
+        ownerId: uid,
+        type: isDiscount ? 'discount' : 'charge',
+        memberId: member.id,
+        memberName: clampStr(member.fullName, FIELD_LIMITS.MEMBER_NAME_MAX),
+        amount: adjAmount,
+        paymentMethod: 'account',
+        category: isDiscount ? DISCOUNT_CATEGORY : SURCHARGE_CATEGORY,
+        description: isDiscount
+          ? 'Descuento aplicado por pagar dentro de los primeros días del mes'
+          : 'Recargo aplicado por pagar fuera de término',
+        dateKey: txDateKey,
+        timeStr: safeTimeStr(input.timeStr),
+        createdAt: serverTimestamp(),
+      });
+      if (isDiscount) {
+        baseBalance = baseBalance + adjAmount;
+        nextCharged = Math.max(0, nextCharged - adjAmount);
+      } else {
+        baseBalance = baseBalance - adjAmount;
+        nextCharged = nextCharged + adjAmount;
+      }
+    }
+    nextCharged = clampNum(nextCharged, 0, FIELD_LIMITS.MAX_AMOUNT);
+
+    const nextBalance = clampNum(baseBalance + amount, -FIELD_LIMITS.MAX_AMOUNT, FIELD_LIMITS.MAX_AMOUNT);
     const nextPaid = clampNum(member.totalPaid + amount, 0, FIELD_LIMITS.MAX_AMOUNT);
 
     batch.set(txRef, {
@@ -880,7 +927,7 @@ export async function recordMemberPayment(
       paymentMethod: input.paymentMethod === 'account' ? 'cash' : input.paymentMethod,
       category: clampStr(input.category || 'Abono de cuota', FIELD_LIMITS.TX_CATEGORY_MAX),
       description: clampStr(input.description || 'Pago registrado en cuenta', FIELD_LIMITS.TX_DESC_MAX),
-      dateKey: safeDateKey(input.dateKey, getTodayDateKey()),
+      dateKey: txDateKey,
       timeStr: safeTimeStr(input.timeStr),
       createdAt: serverTimestamp(),
     });
@@ -888,6 +935,7 @@ export async function recordMemberPayment(
     batch.update(memberRef, {
       balance: nextBalance,
       totalPaid: nextPaid,
+      ...(nextCharged !== member.totalCharged ? { totalCharged: nextCharged } : {}),
       updatedAt: serverTimestamp(),
     });
 
@@ -899,6 +947,7 @@ export async function recordMemberPayment(
         ...member,
         balance: nextBalance,
         totalPaid: nextPaid,
+        totalCharged: nextCharged,
       },
       portalCtx,
     );
@@ -1203,6 +1252,21 @@ export async function deleteTransactionRecord(
             uid,
             portalKey,
             { ...member, balance: nextBalance, totalPaid: nextPaid },
+            portalCtx,
+          );
+        } else if (tx.type === 'discount') {
+          const nextBalance = clampNum(member.balance - tx.amount, -FIELD_LIMITS.MAX_AMOUNT, FIELD_LIMITS.MAX_AMOUNT);
+          const nextCharged = clampNum(member.totalCharged + tx.amount, 0, FIELD_LIMITS.MAX_AMOUNT);
+          batch.update(doc(db, 'gyms', uid, 'members', member.id), {
+            balance: nextBalance,
+            totalCharged: nextCharged,
+            updatedAt: serverTimestamp(),
+          });
+          attachPortalSummaryWrite(
+            batch,
+            uid,
+            portalKey,
+            { ...member, balance: nextBalance, totalCharged: nextCharged },
             portalCtx,
           );
         } else if (tx.type === 'charge') {

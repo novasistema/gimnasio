@@ -278,6 +278,8 @@ export function getTransactionTypeLabel(type: TransactionType): string {
       return 'Cargo / Cuota';
     case 'expense':
       return 'Gasto del gimnasio';
+    case 'discount':
+      return 'Descuento pronto pago';
     default:
       return type;
   }

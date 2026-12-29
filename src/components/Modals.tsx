@@ -14,7 +14,13 @@ import {
   type PaymentMethod,
   type Plan,
   type Routine,
+  type Transaction,
 } from '../types/gym';
+import {
+  getAdjustmentForDate,
+  hasAdjustmentThisMonth,
+  type BillingAdjustSettings,
+} from '../lib/billingAdjust';
 
 interface ModalShellProps {
   title: string;
@@ -471,6 +477,9 @@ export function MemberFormModal({
 interface PaymentModalProps {
   member: Member;
   currencySymbol: string;
+  billingAdjust?: BillingAdjustSettings;
+  planPrice?: number;
+  transactions?: Transaction[];
   onClose: () => void;
   onConfirm: (data: {
     amount: number;
@@ -478,23 +487,77 @@ interface PaymentModalProps {
     category: string;
     description: string;
     dateKey: string;
+    adjustment?: { kind: 'discount' | 'surcharge'; amount: number };
   }) => Promise<void>;
 }
 
-export function PaymentModal({ member, currencySymbol, onClose, onConfirm }: PaymentModalProps) {
+export function PaymentModal({
+  member,
+  currencySymbol,
+  billingAdjust,
+  planPrice = 0,
+  transactions = [],
+  onClose,
+  onConfirm,
+}: PaymentModalProps) {
   const owed = member.balance < 0 ? Math.abs(member.balance) : 0;
-  const [amount, setAmount] = useState(owed > 0 ? String(owed) : '');
+  const initialDateKey = getTodayDateKey();
+  const initialSuggestion = (() => {
+    if (!billingAdjust) return null;
+    const sug = getAdjustmentForDate(billingAdjust, planPrice, initialDateKey);
+    if (!sug || hasAdjustmentThisMonth(transactions, member.id, initialDateKey, sug.kind)) return null;
+    return sug;
+  })();
+  const initialOwed = initialSuggestion
+    ? Math.max(0, owed + (initialSuggestion.kind === 'discount' ? -initialSuggestion.amount : initialSuggestion.amount))
+    : owed;
+  const [amount, setAmount] = useState(initialOwed > 0 ? String(initialOwed) : '');
+  const [applyAdjust, setApplyAdjust] = useState(true);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash');
   const [category, setCategory] = useState(member.planName || 'Abono de cuota');
   const [description, setDescription] = useState(
     owed > 0 ? 'Cancelación de saldo pendiente' : 'Abono en cuenta corriente',
   );
-  const [dateKey, setDateKey] = useState(getTodayDateKey());
+  const [dateKey, setDateKey] = useState(initialDateKey);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const suggestion = (() => {
+    if (!billingAdjust) return null;
+    const sug = getAdjustmentForDate(billingAdjust, planPrice, dateKey);
+    if (!sug) return null;
+    if (hasAdjustmentThisMonth(transactions, member.id, dateKey, sug.kind)) return null;
+    return sug;
+  })();
+  const alreadyApplied = (() => {
+    if (!billingAdjust) return null;
+    const sug = getAdjustmentForDate(billingAdjust, planPrice, dateKey);
+    if (sug && hasAdjustmentThisMonth(transactions, member.id, dateKey, sug.kind)) return sug.kind;
+    return null;
+  })();
+  const activeAdjust = suggestion && applyAdjust ? suggestion : null;
+  const adjustDelta = activeAdjust ? (activeAdjust.kind === 'discount' ? activeAdjust.amount : -activeAdjust.amount) : 0;
+
   const parsedAmount = Number(amount) || 0;
-  const nextBalance = member.balance + parsedAmount;
+  const nextBalance = member.balance + adjustDelta + parsedAmount;
+  const totalToCollect = Math.max(0, owed - adjustDelta);
+
+  const handleDateChange = (next: string) => {
+    setDateKey(next);
+    if (!billingAdjust) return;
+    const sug = getAdjustmentForDate(billingAdjust, planPrice, next);
+    const valid = sug && !hasAdjustmentThisMonth(transactions, member.id, next, sug.kind) ? sug : null;
+    const d = valid && applyAdjust ? (valid.kind === 'discount' ? valid.amount : -valid.amount) : 0;
+    const total = Math.max(0, owed - d);
+    if (owed > 0) setAmount(String(total));
+  };
+
+  const handleToggleAdjust = (checked: boolean) => {
+    setApplyAdjust(checked);
+    if (!suggestion || owed <= 0) return;
+    const d = checked ? (suggestion.kind === 'discount' ? suggestion.amount : -suggestion.amount) : 0;
+    setAmount(String(Math.max(0, owed - d)));
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -511,6 +574,7 @@ export function PaymentModal({ member, currencySymbol, onClose, onConfirm }: Pay
         category: category.trim() || 'Abono de cuota',
         description: description.trim(),
         dateKey,
+        adjustment: activeAdjust ? { kind: activeAdjust.kind, amount: activeAdjust.amount } : undefined,
       });
       onClose();
     } catch (err) {
@@ -588,11 +652,58 @@ export function PaymentModal({ member, currencySymbol, onClose, onConfirm }: Pay
               type="date"
               required
               value={dateKey}
-              onChange={(e) => setDateKey(e.target.value)}
+              onChange={(e) => handleDateChange(e.target.value)}
               className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:border-slate-900"
             />
           </div>
         </div>
+
+        {suggestion && (
+          <div
+            className={`p-3.5 rounded-lg border text-xs space-y-2 ${
+              suggestion.kind === 'discount'
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                : 'bg-amber-50 border-amber-200 text-amber-900'
+            }`}
+          >
+            <label className="flex items-start gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={applyAdjust}
+                onChange={(e) => handleToggleAdjust(e.target.checked)}
+                className="mt-0.5"
+              />
+              <span>
+                <span className="font-semibold">
+                  {'Aplicar '}
+                  {suggestion.label}:{' '}
+                  {suggestion.kind === 'discount' ? '−' : '+'}
+                  {formatCurrency(suggestion.amount, currencySymbol)}
+                </span>
+                <span className="block opacity-80">
+                  Calculado sobre el precio del plan ({formatCurrency(planPrice, currencySymbol)}).
+                  {suggestion.kind === 'discount'
+                    ? ' El descuento baja la deuda del socio, no suma a la caja.'
+                    : ' El recargo se suma a la deuda del socio.'}
+                </span>
+              </span>
+            </label>
+            {owed > 0 && (
+              <div className="flex items-center justify-between font-mono font-semibold tabular-nums">
+                <span className="font-sans font-medium">Total a cobrar:</span>
+                <span>{formatCurrency(totalToCollect, currencySymbol)}</span>
+              </div>
+            )}
+          </div>
+        )}
+
+        {!suggestion && alreadyApplied && (
+          <div className="p-3 rounded-lg border border-slate-200 bg-slate-50 text-xs text-slate-600">
+            {alreadyApplied === 'discount'
+              ? 'Este socio ya tiene aplicado el descuento por pronto pago de este mes.'
+              : 'Este socio ya tiene aplicado el recargo de este mes.'}
+          </div>
+        )}
 
         <div>
           <label className="block text-xs font-medium text-slate-700 mb-1">Detalle</label>

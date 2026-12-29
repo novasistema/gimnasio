@@ -39,6 +39,7 @@ import {
 import { PlansView } from './components/PlansView';
 import { RoutinesView } from './components/RoutinesView';
 import { isAuthorizedAdminEmail, UNAUTHORIZED_ADMIN_MESSAGE } from './lib/adminAuth';
+import { getBillingAdjustSettings, toBillingAdjustFields } from './lib/billingAdjust';
 import { auth } from './lib/firebase';
 import {
   formatShortDate,
@@ -663,6 +664,7 @@ function GymWorkspace() {
     paymentLink: activeGym?.paymentLink || '',
     paymentWhatsapp: activeGym?.paymentWhatsapp || '',
     paymentInstructions: activeGym?.paymentInstructions || '',
+    billingAdjust: getBillingAdjustSettings(activeGym),
     plans: activePlans,
     routines: activeRoutines,
   };
@@ -1126,7 +1128,15 @@ function GymWorkspace() {
                   activePlans,
                   activeRoutines,
                 );
-                setGym((prev) => (prev ? { ...prev, ...updates } : prev));
+                setGym((prev) => {
+                  if (!prev) return prev;
+                  const { billingAdjust, ...rest } = updates;
+                  return {
+                    ...prev,
+                    ...rest,
+                    ...(billingAdjust ? toBillingAdjustFields(billingAdjust) : {}),
+                  };
+                });
                 saveBrandingCache(updates.gymName, updates.logoUrl);
               }}
             />
@@ -1251,6 +1261,9 @@ function GymWorkspace() {
         <PaymentModal
           member={paymentMember}
           currencySymbol={currencySymbol}
+          billingAdjust={getBillingAdjustSettings(activeGym)}
+          planPrice={activePlans.find((p) => p.id === paymentMember.planId)?.price ?? 0}
+          transactions={activeTransactions}
           onClose={() => setPaymentMember(null)}
           onConfirm={async (data) => {
             if (isDemoMode) {

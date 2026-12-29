@@ -8,6 +8,13 @@ import {
   sanitizeLogoUrl,
 } from '../lib/formatters';
 import {
+  DISCOUNT_CATEGORY,
+  SURCHARGE_CATEGORY,
+  DEFAULT_BILLING_ADJUST,
+  getBillingAdjustSettings,
+  toBillingAdjustFields,
+} from '../lib/billingAdjust';
+import {
   FIELD_LIMITS,
   type AttendanceRecord,
   type GymMessage,
@@ -264,6 +271,7 @@ export function localUpdateGymSettings(
       paymentWhatsapp: updates.paymentWhatsapp.trim(),
       paymentInstructions: updates.paymentInstructions.trim(),
       logoUrl: sanitizeLogoUrl(updates.logoUrl),
+      ...(updates.billingAdjust ? toBillingAdjustFields(updates.billingAdjust) : {}),
     },
   });
 }
@@ -454,8 +462,36 @@ export function localRecordPayment(
     description: string;
     dateKey?: string;
     timeStr?: string;
+    adjustment?: { kind: 'discount' | 'surcharge'; amount: number };
   },
 ): LocalGymState {
+  const dateKey = input.dateKey || getTodayDateKey();
+  const timeStr = input.timeStr || getCurrentTimeStr();
+  const extraTx: Transaction[] = [];
+  let balanceDelta = 0;
+  let chargedDelta = 0;
+  const adj = input.adjustment;
+  if (adj && adj.amount > 0) {
+    const adjAmount = Math.round(adj.amount);
+    const isDiscount = adj.kind === 'discount';
+    extraTx.push({
+      id: genId('tx'),
+      ownerId: 'admin_local',
+      type: isDiscount ? 'discount' : 'charge',
+      memberId: member.id,
+      memberName: member.fullName,
+      amount: adjAmount,
+      paymentMethod: 'account',
+      category: isDiscount ? DISCOUNT_CATEGORY : SURCHARGE_CATEGORY,
+      description: isDiscount
+        ? 'Descuento aplicado por pagar dentro de los primeros días del mes'
+        : 'Recargo aplicado por pagar fuera de término',
+      dateKey,
+      timeStr,
+    });
+    balanceDelta = isDiscount ? adjAmount : -adjAmount;
+    chargedDelta = isDiscount ? -adjAmount : adjAmount;
+  }
   const tx: Transaction = {
     id: genId('tx'),
     ownerId: 'admin_local',
@@ -466,8 +502,8 @@ export function localRecordPayment(
     paymentMethod: input.paymentMethod === 'account' ? 'cash' : input.paymentMethod,
     category: input.category || 'Abono de cuota',
     description: input.description || 'Pago registrado en cuenta',
-    dateKey: input.dateKey || getTodayDateKey(),
-    timeStr: input.timeStr || getCurrentTimeStr(),
+    dateKey,
+    timeStr,
   };
 
   return saveLocalGymState({
@@ -476,12 +512,13 @@ export function localRecordPayment(
       m.id === member.id
         ? {
             ...m,
-            balance: m.balance + input.amount,
+            balance: m.balance + balanceDelta + input.amount,
             totalPaid: m.totalPaid + input.amount,
+            totalCharged: Math.max(0, m.totalCharged + chargedDelta),
           }
         : m,
     ),
-    transactions: [...state.transactions, tx],
+    transactions: [...state.transactions, ...extraTx, tx],
   });
 }
 
@@ -684,6 +721,13 @@ export function localDeleteTransaction(
                 ...m,
                 balance: m.balance - tx.amount,
                 totalPaid: Math.max(0, m.totalPaid - tx.amount),
+              };
+            }
+            if (tx.type === 'discount') {
+              return {
+                ...m,
+                balance: m.balance - tx.amount,
+                totalCharged: m.totalCharged + tx.amount,
               };
             }
             return {
@@ -916,6 +960,7 @@ export function localLookupPortalByDni(rawDni: string): {
     paymentLink: state.gym.paymentLink || '',
     paymentWhatsapp: state.gym.paymentWhatsapp || '',
     paymentInstructions: state.gym.paymentInstructions || '',
+    ...toBillingAdjustFields(getBillingAdjustSettings(state.gym)),
     routineTitle: routine?.title || '',
     routineGoal: routine?.goal || '',
     routineLevel: routine?.level || '',
@@ -1241,6 +1286,7 @@ export function createDemoGymState(): LocalGymState {
     paymentInstructions:
       'Al transferir tu cuota por Mercado Pago o banco, envía el comprobante por WhatsApp con tu nombre y DNI.',
     logoUrl: '',
+    ...toBillingAdjustFields({ ...DEFAULT_BILLING_ADJUST, enabled: true }),
   };
 
   const pMusc: Plan = {
@@ -2144,6 +2190,7 @@ export function localLookupPortalByDniAndPinInState(
     paymentLink: state.gym.paymentLink || '',
     paymentWhatsapp: state.gym.paymentWhatsapp || '',
     paymentInstructions: state.gym.paymentInstructions || '',
+    ...toBillingAdjustFields(getBillingAdjustSettings(state.gym)),
     routineTitle: routine?.title || '',
     routineGoal: routine?.goal || '',
     routineLevel: routine?.level || '',

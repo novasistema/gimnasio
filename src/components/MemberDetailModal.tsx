@@ -331,10 +331,10 @@ export function MemberDetailModal({
                     </div>
                     <span
                       className={`text-sm font-mono font-semibold tabular-nums shrink-0 ${
-                        tx.type === 'payment' ? 'text-emerald-700' : 'text-red-700'
+                        tx.type === 'payment' || tx.type === 'discount' ? 'text-emerald-700' : 'text-red-700'
                       }`}
                     >
-                      {tx.type === 'payment' ? '+' : '-'}
+                      {tx.type === 'payment' || tx.type === 'discount' ? '+' : '-'}
                       {formatCurrency(tx.amount, currencySymbol)}
                     </span>
                   </div>

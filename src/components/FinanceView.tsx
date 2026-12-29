@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { isSurchargeTransaction } from '../lib/billingAdjust';
 import {
   CreditCard,
   Download,
@@ -63,6 +64,8 @@ export function FinanceView({
   const summary = useMemo(() => {
     let totalIncome = 0;
     let totalCharges = 0;
+    let totalDiscounts = 0;
+    let totalSurcharges = 0;
     let totalExpenses = 0;
     let cashNet = 0;
     let transferNet = 0;
@@ -76,6 +79,9 @@ export function FinanceView({
         else digitalNet += tx.amount;
       } else if (tx.type === 'charge') {
         totalCharges += tx.amount;
+        if (isSurchargeTransaction(tx)) totalSurcharges += tx.amount;
+      } else if (tx.type === 'discount') {
+        totalDiscounts += tx.amount;
       } else if (tx.type === 'expense') {
         totalExpenses += tx.amount;
         if (tx.paymentMethod === 'cash') cashNet -= tx.amount;
@@ -87,6 +93,8 @@ export function FinanceView({
     return {
       totalIncome,
       totalCharges,
+      totalDiscounts,
+      totalSurcharges,
       totalExpenses,
       netBalance: totalIncome - totalExpenses,
       cashNet,
@@ -223,6 +231,12 @@ export function FinanceView({
           <p className="text-xs text-slate-500 mt-1.5 tabular-nums">
             Cuotas cargadas: {formatCurrency(summary.totalCharges, currencySymbol)}
           </p>
+          {(summary.totalDiscounts > 0 || summary.totalSurcharges > 0) && (
+            <p className="text-xs text-slate-500 mt-1 tabular-nums">
+              Descuentos: <span className="text-emerald-700">{formatCurrency(summary.totalDiscounts, currencySymbol)}</span>
+              {' · '}Recargos: <span className="text-amber-700">{formatCurrency(summary.totalSurcharges, currencySymbol)}</span>
+            </p>
+          )}
         </div>
 
         <div className="bg-white border border-slate-200 rounded-xl p-5">
@@ -277,6 +291,7 @@ export function FinanceView({
               <option value="payment">Solo pagos recibidos</option>
               <option value="charge">Solo cargos a cuenta</option>
               <option value="expense">Solo gastos del gimnasio</option>
+              <option value="discount">Solo descuentos por pronto pago</option>
             </select>
 
             <select
@@ -329,7 +344,7 @@ export function FinanceView({
                           <span>·</span>
                           <span
                             className={
-                              tx.type === 'payment'
+                              tx.type === 'payment' || tx.type === 'discount'
                                 ? 'text-emerald-700 font-medium'
                                 : tx.type === 'expense'
                                   ? 'text-red-700 font-medium'

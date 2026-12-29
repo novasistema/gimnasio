@@ -80,6 +80,16 @@ service cloud.firestore {
       );
     }
 
+    function isValidBillingAdjust(data) {
+      return (!('billingAdjustEnabled' in data) || data.billingAdjustEnabled is bool) &&
+        (!('earlyDiscountType' in data) || data.earlyDiscountType in ['percent', 'fixed']) &&
+        (!('earlyDiscountValue' in data) || ((data.earlyDiscountValue is int || data.earlyDiscountValue is float) && data.earlyDiscountValue >= 0 && data.earlyDiscountValue <= 10000000)) &&
+        (!('earlyDiscountLastDay' in data) || (data.earlyDiscountLastDay is int && data.earlyDiscountLastDay >= 1 && data.earlyDiscountLastDay <= 28)) &&
+        (!('lateFeeType' in data) || data.lateFeeType in ['percent', 'fixed']) &&
+        (!('lateFeeValue' in data) || ((data.lateFeeValue is int || data.lateFeeValue is float) && data.lateFeeValue >= 0 && data.lateFeeValue <= 10000000)) &&
+        (!('lateFeeFromDay' in data) || (data.lateFeeFromDay is int && data.lateFeeFromDay >= 2 && data.lateFeeFromDay <= 31));
+    }
+
     function isValidGym(data) {
       return data.keys().hasAll([
           'ownerId', 'gymName', 'ownerName', 'ownerEmail', 'currencySymbol',
@@ -91,8 +101,10 @@ service cloud.firestore {
           'ownerId', 'gymName', 'ownerName', 'ownerEmail', 'currencySymbol',
           'paymentBank', 'paymentHolder', 'paymentAlias', 'paymentCbu',
           'paymentLink', 'paymentWhatsapp', 'paymentInstructions', 'logoUrl',
+          'billingAdjustEnabled', 'earlyDiscountType', 'earlyDiscountValue', 'earlyDiscountLastDay', 'lateFeeType', 'lateFeeValue', 'lateFeeFromDay',
           'createdAt', 'updatedAt'
         ]) &&
+        isValidBillingAdjust(data) &&
         isValidId(data.ownerId) &&
         data.ownerId == request.auth.uid &&
         data.gymName is string && data.gymName.size() >= 1 && data.gymName.size() <= 100 &&
@@ -259,7 +271,7 @@ service cloud.firestore {
         ]) &&
         isValidId(data.ownerId) &&
         data.ownerId == request.auth.uid &&
-        data.type in ['payment', 'charge', 'expense'] &&
+        data.type in ['payment', 'charge', 'expense', 'discount'] &&
         data.memberId is string && data.memberId.size() <= 128 &&
         (data.memberId == '' || isValidId(data.memberId)) &&
         data.memberName is string && data.memberName.size() >= 1 && data.memberName.size() <= 120 &&
@@ -336,8 +348,10 @@ service cloud.firestore {
           'paymentBank', 'paymentHolder', 'paymentAlias', 'paymentCbu',
           'paymentLink', 'paymentWhatsapp', 'paymentInstructions',
           'routineTitle', 'routineGoal', 'routineLevel', 'routineDaysPerWeek',
-          'routineNotes', 'routineExercises', 'updatedAt'
+          'routineNotes', 'routineExercises',
+          'billingAdjustEnabled', 'earlyDiscountType', 'earlyDiscountValue', 'earlyDiscountLastDay', 'lateFeeType', 'lateFeeValue', 'lateFeeFromDay', 'updatedAt'
         ]) &&
+        isValidBillingAdjust(data) &&
         isValidId(data.ownerId) &&
         data.ownerId == request.auth.uid &&
         data.gymName is string && data.gymName.size() >= 1 && data.gymName.size() <= 100 &&
@@ -413,7 +427,8 @@ service cloud.firestore {
         incoming().diff(existing()).affectedKeys().hasOnly([
           'gymName', 'ownerName', 'ownerEmail', 'currencySymbol',
           'paymentBank', 'paymentHolder', 'paymentAlias', 'paymentCbu',
-          'paymentLink', 'paymentWhatsapp', 'paymentInstructions', 'logoUrl', 'updatedAt'
+          'paymentLink', 'paymentWhatsapp', 'paymentInstructions', 'logoUrl',
+          'billingAdjustEnabled', 'earlyDiscountType', 'earlyDiscountValue', 'earlyDiscountLastDay', 'lateFeeType', 'lateFeeValue', 'lateFeeFromDay', 'updatedAt'
         ]);
       allow delete: if false;
 

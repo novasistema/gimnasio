@@ -1,5 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  computeAdjustAmount,
+  describeAdjustValue,
+  getBillingAdjustSettings,
+} from '../lib/billingAdjust';
+import {
   AlertCircle,
   Bell,
   BellRing,
@@ -100,6 +105,7 @@ export function MemberPortalView({
   const today = getTodayDateKey();
   const expired = isDateExpired(summary.membershipExpiresAt, today);
   const hasDebt = summary.balance < 0;
+  const portalAdjust = getBillingAdjustSettings(summary);
   const isMonthPaid = !hasDebt && !expired && summary.status === 'active';
 
   const unreadMessages = messages.filter((m) => !m.read);
@@ -755,6 +761,44 @@ export function MemberPortalView({
                 )}
               </div>
 
+              {portalAdjust.enabled && summary.planPrice > 0 && (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 py-4 border-b border-slate-100 text-xs">
+                  <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900">
+                    <p className="font-semibold">Pagando hasta el día {portalAdjust.discountLastDay}</p>
+                    <p className="font-mono text-base font-bold tabular-nums mt-0.5">
+                      {formatCurrency(
+                        Math.max(0, summary.planPrice - computeAdjustAmount(portalAdjust.discountType, portalAdjust.discountValue, summary.planPrice)),
+                        summary.currencySymbol,
+                      )}
+                    </p>
+                    <p className="opacity-80">
+                      {describeAdjustValue(portalAdjust.discountType, portalAdjust.discountValue, summary.currencySymbol)} de descuento
+                    </p>
+                  </div>
+                  <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-slate-800">
+                    <p className="font-semibold">
+                      Del día {portalAdjust.discountLastDay + 1} al {portalAdjust.surchargeFromDay - 1}
+                    </p>
+                    <p className="font-mono text-base font-bold tabular-nums mt-0.5">
+                      {formatCurrency(summary.planPrice, summary.currencySymbol)}
+                    </p>
+                    <p className="opacity-80">Precio normal</p>
+                  </div>
+                  <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-900">
+                    <p className="font-semibold">Desde el día {portalAdjust.surchargeFromDay}</p>
+                    <p className="font-mono text-base font-bold tabular-nums mt-0.5">
+                      {formatCurrency(
+                        summary.planPrice + computeAdjustAmount(portalAdjust.surchargeType, portalAdjust.surchargeValue, summary.planPrice),
+                        summary.currencySymbol,
+                      )}
+                    </p>
+                    <p className="opacity-80">
+                      {describeAdjustValue(portalAdjust.surchargeType, portalAdjust.surchargeValue, summary.currencySymbol)} de recargo
+                    </p>
+                  </div>
+                </div>
+              )}
+
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 py-4 border-b border-slate-100 text-sm">
                 <div>
                   <p className="text-xs text-slate-500">Frecuencia semanal</p>
@@ -806,10 +850,10 @@ export function MemberPortalView({
                         </div>
                         <span
                           className={`text-xs font-mono font-semibold tabular-nums ${
-                            tx.type === 'payment' ? 'text-emerald-700' : 'text-red-700'
+                            tx.type === 'payment' || tx.type === 'discount' ? 'text-emerald-700' : 'text-red-700'
                           }`}
                         >
-                          {tx.type === 'payment' ? '+' : '-'}
+                          {tx.type === 'payment' || tx.type === 'discount' ? '+' : '-'}
                           {formatCurrency(tx.amount, summary.currencySymbol)}
                         </span>
                       </div>

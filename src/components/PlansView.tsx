@@ -3,6 +3,12 @@ import { Edit3, ImagePlus, Plus, Save, Trash2, X } from 'lucide-react';
 import { compressLogoFileToDataUrl, formatCurrency, sanitizeLogoUrl } from '../lib/formatters';
 import type { GymSettingsUpdateInput } from '../services/gymService';
 import type { GymProfile, Plan } from '../types/gym';
+import {
+  describeAdjustValue,
+  getBillingAdjustSettings,
+  normalizeBillingAdjust,
+  type AdjustValueType,
+} from '../lib/billingAdjust';
 import { GymLogo } from './GymLogo';
 
 interface PlansViewProps {
@@ -52,6 +58,14 @@ export function PlansView({
   const [paymentLink, setPaymentLink] = useState(gym?.paymentLink || '');
   const [paymentInstructions, setPaymentInstructions] = useState(gym?.paymentInstructions || '');
   const [logoUrl, setLogoUrl] = useState(gym?.logoUrl || '');
+  const initialAdjust = getBillingAdjustSettings(gym);
+  const [adjEnabled, setAdjEnabled] = useState(initialAdjust.enabled);
+  const [discountType, setDiscountType] = useState<AdjustValueType>(initialAdjust.discountType);
+  const [discountValue, setDiscountValue] = useState(String(initialAdjust.discountValue));
+  const [discountLastDay, setDiscountLastDay] = useState(String(initialAdjust.discountLastDay));
+  const [surchargeType, setSurchargeType] = useState<AdjustValueType>(initialAdjust.surchargeType);
+  const [surchargeValue, setSurchargeValue] = useState(String(initialAdjust.surchargeValue));
+  const [surchargeFromDay, setSurchargeFromDay] = useState(String(initialAdjust.surchargeFromDay));
   const [logoUploading, setLogoUploading] = useState(false);
   const [settingsError, setSettingsError] = useState<string | null>(null);
   const [savingGym, setSavingGym] = useState(false);
@@ -70,6 +84,14 @@ export function PlansView({
     setPaymentLink(gym.paymentLink || '');
     setPaymentInstructions(gym.paymentInstructions || '');
     setLogoUrl(gym.logoUrl || '');
+    const adj = getBillingAdjustSettings(gym);
+    setAdjEnabled(adj.enabled);
+    setDiscountType(adj.discountType);
+    setDiscountValue(String(adj.discountValue));
+    setDiscountLastDay(String(adj.discountLastDay));
+    setSurchargeType(adj.surchargeType);
+    setSurchargeValue(String(adj.surchargeValue));
+    setSurchargeFromDay(String(adj.surchargeFromDay));
   }, [
     gym?.gymName,
     gym?.ownerName,
@@ -82,6 +104,13 @@ export function PlansView({
     gym?.paymentLink,
     gym?.paymentInstructions,
     gym?.logoUrl,
+    gym?.billingAdjustEnabled,
+    gym?.earlyDiscountType,
+    gym?.earlyDiscountValue,
+    gym?.earlyDiscountLastDay,
+    gym?.lateFeeType,
+    gym?.lateFeeValue,
+    gym?.lateFeeFromDay,
   ]);
 
   const resetPlanForm = () => {
@@ -172,6 +201,15 @@ export function PlansView({
         paymentWhatsapp: paymentWhatsapp.trim(),
         paymentInstructions: paymentInstructions.trim(),
         logoUrl: cleanLogo,
+        billingAdjust: normalizeBillingAdjust({
+          enabled: adjEnabled,
+          discountType,
+          discountValue: Number(discountValue),
+          discountLastDay: Number(discountLastDay),
+          surchargeType,
+          surchargeValue: Number(surchargeValue),
+          surchargeFromDay: Number(surchargeFromDay),
+        }),
       });
       setGymSavedMsg(true);
       setTimeout(() => setGymSavedMsg(false), 2500);
@@ -587,6 +625,103 @@ export function PlansView({
                   className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-slate-900 resize-none"
                 />
               </div>
+            </div>
+
+            <div className="pt-4 mt-2 border-t border-slate-200 space-y-3">
+              <label className="flex items-start gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={adjEnabled}
+                  onChange={(e) => setAdjEnabled(e.target.checked)}
+                  className="mt-0.5"
+                />
+                <span>
+                  <span className="block text-sm font-semibold text-slate-900">
+                    Descuento por pronto pago y recargo por mora
+                  </span>
+                  <span className="block text-xs text-slate-500">
+                    Se calcula sobre el precio del plan al registrar el pago de la cuota, una vez por mes y por socio.
+                  </span>
+                </span>
+              </label>
+
+              {adjEnabled && (
+                <div className="grid grid-cols-1 gap-3">
+                  <div className="p-3 rounded-lg border border-emerald-200 bg-emerald-50 space-y-2">
+                    <p className="text-xs font-semibold text-emerald-900">Descuento por pronto pago</p>
+                    <div className="flex gap-2">
+                      <select
+                        value={discountType}
+                        onChange={(e) => setDiscountType(e.target.value as AdjustValueType)}
+                        className="px-2 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+                      >
+                        <option value="percent">%</option>
+                        <option value="fixed">{currency || '$'} fijo</option>
+                      </select>
+                      <input
+                        type="number"
+                        min="0"
+                        step="any"
+                        value={discountValue}
+                        onChange={(e) => setDiscountValue(e.target.value)}
+                        className="w-full px-2 py-1.5 text-sm font-mono border border-slate-300 rounded-lg"
+                      />
+                    </div>
+                    <label className="flex items-center gap-2 text-xs text-emerald-900">
+                      Pagando hasta el día
+                      <input
+                        type="number"
+                        min="1"
+                        max="28"
+                        value={discountLastDay}
+                        onChange={(e) => setDiscountLastDay(e.target.value)}
+                        className="w-16 px-2 py-1 text-sm font-mono border border-slate-300 rounded-lg"
+                      />
+                      del mes
+                    </label>
+                  </div>
+
+                  <div className="p-3 rounded-lg border border-amber-200 bg-amber-50 space-y-2">
+                    <p className="text-xs font-semibold text-amber-900">Recargo por pago fuera de término</p>
+                    <div className="flex gap-2">
+                      <select
+                        value={surchargeType}
+                        onChange={(e) => setSurchargeType(e.target.value as AdjustValueType)}
+                        className="px-2 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+                      >
+                        <option value="percent">%</option>
+                        <option value="fixed">{currency || '$'} fijo</option>
+                      </select>
+                      <input
+                        type="number"
+                        min="0"
+                        step="any"
+                        value={surchargeValue}
+                        onChange={(e) => setSurchargeValue(e.target.value)}
+                        className="w-full px-2 py-1.5 text-sm font-mono border border-slate-300 rounded-lg"
+                      />
+                    </div>
+                    <label className="flex items-center gap-2 text-xs text-amber-900">
+                      Pagando desde el día
+                      <input
+                        type="number"
+                        min="2"
+                        max="31"
+                        value={surchargeFromDay}
+                        onChange={(e) => setSurchargeFromDay(e.target.value)}
+                        className="w-16 px-2 py-1 text-sm font-mono border border-slate-300 rounded-lg"
+                      />
+                      en adelante
+                    </label>
+                  </div>
+
+                  <p className="text-xs text-slate-500">
+                    Resumen: {describeAdjustValue(discountType, Number(discountValue) || 0, currency || '$')} de descuento
+                    pagando hasta el día {discountLastDay || '-'}; {describeAdjustValue(surchargeType, Number(surchargeValue) || 0, currency || '$')} de
+                    recargo desde el día {surchargeFromDay || '-'}. Entre esos días se cobra el precio normal. Los socios lo ven en su portal.
+                  </p>
+                </div>
+              )}
             </div>
 
             <button

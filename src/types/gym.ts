@@ -47,7 +47,7 @@ export const FIELD_PATTERNS = {
 } as const;
 
 export type MemberStatus = 'active' | 'paused' | 'expired';
-export type TransactionType = 'payment' | 'charge' | 'expense';
+export type TransactionType = 'payment' | 'charge' | 'expense' | 'discount';
 export type PaymentMethod = 'cash' | 'transfer' | 'debit' | 'credit' | 'qr' | 'account';
 export type AttendanceEntryType = 'member' | 'day_pass';
 export type MessageTargetMode = 'single' | 'debtors' | 'all';
@@ -69,6 +69,13 @@ export interface GymProfile {
   paymentWhatsapp?: string;
   paymentInstructions?: string;
   logoUrl?: string;
+  billingAdjustEnabled?: boolean;
+  earlyDiscountType?: 'percent' | 'fixed';
+  earlyDiscountValue?: number;
+  earlyDiscountLastDay?: number;
+  lateFeeType?: 'percent' | 'fixed';
+  lateFeeValue?: number;
+  lateFeeFromDay?: number;
   createdAt?: unknown;
   updatedAt?: unknown;
 }
@@ -203,6 +210,13 @@ export interface PortalSummary {
   paymentLink?: string;
   paymentWhatsapp?: string;
   paymentInstructions?: string;
+  billingAdjustEnabled?: boolean;
+  earlyDiscountType?: 'percent' | 'fixed';
+  earlyDiscountValue?: number;
+  earlyDiscountLastDay?: number;
+  lateFeeType?: 'percent' | 'fixed';
+  lateFeeValue?: number;
+  lateFeeFromDay?: number;
   routineTitle?: string;
   routineGoal?: string;
   routineLevel?: '' | RoutineLevel;
